@@ -1,7 +1,10 @@
 # Deploys the agent pages ({handle}.terrain.realestate) to Terrain's server
 # on every merge to main. terrain.ng itself stays on Vercel.
-# Needs repo secrets SERVER_HOST, SERVER_USER, SERVER_SSH_KEY, and on the
-# server ~/terrain-agent-site.env with the NEXT_PUBLIC_* values.
+# The image is built here, not on the server, so a build never pushes the
+# server (API, chat) into swap or fills its disk with build cache.
+# Needs repo secrets SERVER_HOST, SERVER_USER, SERVER_SSH_KEY and
+# NEXT_PUBLIC_MAPBOX_TOKEN; optional repo variables NEXT_PUBLIC_TERRAIN_API_URL,
+# NEXT_PUBLIC_TURNSTILE_SITE_KEY, NEXT_PUBLIC_META_PIXEL_ID.
 name: Deploy agent pages
 
 on:
@@ -20,32 +23,54 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    env:
+      TARGET: ${{ secrets.SERVER_USER }}@${{ secrets.SERVER_HOST }}
     steps:
-      - name: Build and switch on the server
-        uses: appleboy/ssh-action@v1.0.3
+      - uses: actions/checkout@v6
         with:
-          host: ${{ secrets.SERVER_HOST }}
-          username: ${{ secrets.SERVER_USER }}
-          key: ${{ secrets.SERVER_SSH_KEY }}
-          command_timeout: 15m
-          script: |
-            set -e
-            DIR=$HOME/terrain-landing-page
-            [ -d "$DIR" ] || git clone https://github.com/Bash-mocart/terrain-landing-page.git "$DIR"
-            cd "$DIR"
-            git fetch --quiet origin main && git reset --hard --quiet origin/main
-            ENV=$HOME/terrain-agent-site.env
-            COMPOSE="docker compose -f docker-compose.agent.yml --env-file $ENV"
-            # Keep the running image so a bad build can be rolled back.
-            docker image inspect terrain-agent-site:latest >/dev/null 2>&1 \
-              && docker tag terrain-agent-site:latest terrain-agent-site:previous
-            $COMPOSE build
-            $COMPOSE up -d
-            for i in $(seq 1 20); do
-              curl -fsS http://127.0.0.1:3200/healthz >/dev/null 2>&1 && { echo "agent pages up"; docker image prune -f >/dev/null; exit 0; }
-              sleep 3
-            done
-            echo "new image failed its health check; rolling back"
+          persist-credentials: false
+
+      - name: Build the image
+        run: |
+          docker build -t terrain-agent-site:latest \
+            --build-arg NEXT_PUBLIC_TERRAIN_API_URL="${{ vars.NEXT_PUBLIC_TERRAIN_API_URL || 'https://api.terrain.ng' }}" \
+            --build-arg NEXT_PUBLIC_MAPBOX_TOKEN="${{ secrets.NEXT_PUBLIC_MAPBOX_TOKEN }}" \
+            --build-arg NEXT_PUBLIC_TURNSTILE_SITE_KEY="${{ vars.NEXT_PUBLIC_TURNSTILE_SITE_KEY }}" \
+            --build-arg NEXT_PUBLIC_META_PIXEL_ID="${{ vars.NEXT_PUBLIC_META_PIXEL_ID }}" \
+            .
+
+      - name: Set up SSH
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "${{ secrets.SERVER_SSH_KEY }}" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          printf 'Host *\n  IdentityFile ~/.ssh/id_deploy\n  StrictHostKeyChecking accept-new\n' > ~/.ssh/config
+
+      - name: Send the image and compose file
+        run: |
+          ssh "$TARGET" 'mkdir -p ~/terrain-agent-site && (docker image inspect terrain-agent-site:latest >/dev/null 2>&1 && docker tag terrain-agent-site:latest terrain-agent-site:previous || true)'
+          docker save terrain-agent-site:latest | gzip | ssh "$TARGET" 'gunzip | docker load'
+          scp docker-compose.agent.yml "$TARGET":terrain-agent-site/docker-compose.yml
+
+      - name: Switch, check, roll back on failure
+        run: |
+          ssh "$TARGET" 'bash -s' <<'SH'
+          set -e
+          cd ~/terrain-agent-site
+          docker compose up -d
+          for i in $(seq 1 20); do
+            if curl -fsS http://127.0.0.1:3200/healthz >/dev/null 2>&1; then
+              echo "agent pages up"
+              docker image prune -f >/dev/null
+              docker builder prune -f --filter until=72h >/dev/null
+              exit 0
+            fi
+            sleep 3
+          done
+          echo "new image failed its health check; rolling back"
+          if docker image inspect terrain-agent-site:previous >/dev/null 2>&1; then
             docker tag terrain-agent-site:previous terrain-agent-site:latest
-            $COMPOSE up -d --no-build
-            exit 1
+            docker compose up -d --force-recreate
+          fi
+          exit 1
+          SH
