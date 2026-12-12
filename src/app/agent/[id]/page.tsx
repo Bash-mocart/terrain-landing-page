@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { cache } from "react";
 import { ApiError } from "@/lib/api";
 import { agentLink, firstName, firstVideo, getAgentPage } from "@/lib/agent";
-import { AgentProfile, ShieldIcon } from "@/components/agent/AgentProfile";
+import { AgentProfile } from "@/components/agent/AgentProfile";
 
 // An agent's public page: what an Instagram bio link opens. Mobile first:
 // map of their listings, who they are, how to reach them, their bio, then
@@ -65,18 +65,15 @@ export default async function AgentPageRoute({ params }: { params: Promise<{ id:
           introVideo={intro}
           listings={all}
           link={agentLink(p)}
+          whatsappUrl={p.whatsapp_url}
         />
 
-        <section className="mx-5 mt-8 flex gap-3 rounded-3xl bg-[#f3f0ec] px-5 py-4 text-[14px] leading-relaxed text-[#3a3a3a]">
-          <ShieldIcon />
-          <p>
-            <b>Never pay an “inspection fee” to hold a plot.</b> See the papers first. Something wrong with this page?{" "}
-            <Link href="/contact" className="-my-3 inline-flex min-h-11 items-center px-1 font-bold text-primary underline underline-offset-4">
-              Report it
-            </Link>
-            .
-          </p>
-        </section>
+        <p className="mx-5 mt-8 text-center text-sm text-secondary">
+          Something wrong with this page?{" "}
+          <Link href="/contact" className="-my-3 inline-flex min-h-11 items-center px-1 font-bold text-primary underline underline-offset-4">
+            Report it
+          </Link>
+        </p>
 
         <section className="mx-5 mt-4 rounded-3xl border border-border-rule bg-white px-5 py-5">
           <h2 className="font-display text-[24px] font-extrabold leading-tight text-primary">Are you an agent?</h2>

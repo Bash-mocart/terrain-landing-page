@@ -5,7 +5,7 @@ import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import QRCode from "qrcode";
 import type { AgentListing, AgentPage } from "@/lib/agent";
-import { photo, sizeLabel } from "@/lib/agent";
+import { photo, sizeLabel, whatsappText } from "@/lib/agent";
 
 const AgentMap = dynamic(() => import("./AgentMap").then((m) => m.AgentMap), {
   ssr: false,
@@ -31,6 +31,7 @@ type ProfileProps = Props & {
   /** Server stats, e.g. [{value:"5", label:"live listings"}]. */
   stats: { value: string; label: string }[];
   introVideo?: { url: string; isSample: boolean };
+  whatsappUrl?: string;
 };
 
 const SHOWN = 6;
@@ -140,7 +141,7 @@ export function AgentProfile(props: ProfileProps) {
       <section ref={contactRef} className="mx-5 mt-6 rounded-3xl border border-border-rule bg-white p-4" aria-label="Contact">
         <div className="flex gap-2">
           <button type="button" onClick={() => ask("")} className="flex h-12 flex-1 items-center justify-center gap-2 rounded-full bg-[#222] font-interactive text-[15px] font-semibold text-white transition-transform active:scale-[0.97]">
-            <ChatIcon /> Message
+            <WhatsAppIcon /> WhatsApp
           </button>
           <button type="button" onClick={() => setSheet("share")} className="flex h-12 items-center justify-center gap-2 rounded-full border border-primary/25 px-5 font-interactive text-[15px] font-semibold text-primary transition-transform active:scale-[0.97]">
             <QrIcon /> Share
@@ -158,6 +159,14 @@ export function AgentProfile(props: ProfileProps) {
           ) : null}
           <ContactRow icon={<LinkIcon />} text={props.link.label} />
         </ul>
+      </section>
+
+      <section className="mx-5 mt-3 flex gap-3 rounded-3xl bg-[#222] px-5 py-4 text-white" aria-label="Before you pay">
+        <ShieldIcon />
+        <p className="text-[15px] leading-snug">
+          <b className="block text-[17px]">Don’t send money before you check.</b>
+          <span className="text-white/80">No inspection fees. See the papers and the plot first.</span>
+        </p>
       </section>
 
       <section className="px-5 pt-8">
@@ -209,13 +218,13 @@ export function AgentProfile(props: ProfileProps) {
             onClick={() => ask("")}
             className="flex h-14 w-full items-center justify-center gap-2 rounded-full bg-[#222] font-interactive text-base font-semibold text-white shadow-[0_10px_30px_rgba(9,5,3,0.18)] transition-transform active:scale-[0.98]"
           >
-            <ChatIcon /> Message {firstName}
+            <WhatsAppIcon /> WhatsApp {firstName}
           </button>
         </div>
       </div>
 
       {sheet === "message" ? (
-        <MessageSheet {...props} about={about} setAbout={setAbout} onClose={() => setSheet(null)} />
+        <WhatsAppSheet {...props} about={about} onClose={() => setSheet(null)} />
       ) : null}
       {sheet === "share" ? <ShareSheet link={props.link} onClose={() => setSheet(null)} /> : null}
       {sheet === "video" && props.introVideo ? (
@@ -270,7 +279,7 @@ function VideoSheet({
       <div className="px-5 pb-6 pt-3">
         {video.isSample ? <p className="mb-3 text-center text-xs font-bold text-white/70">Preview: one of {firstName}’s listing videos stands in for the intro</p> : null}
         <button type="button" onClick={onMessage} className="mx-auto flex h-14 w-full max-w-[440px] items-center justify-center gap-2 rounded-full bg-white font-extrabold text-primary">
-          <ChatIcon /> Message {firstName}
+          <WhatsAppIcon /> WhatsApp {firstName}
         </button>
       </div>
     </div>
@@ -355,103 +364,69 @@ function Sheet({ title, onClose, children }: { title: string; onClose: () => voi
   );
 }
 
-function MessageSheet({
-  agentName, firstName, avatarUrl, listings, about, setAbout, onClose,
-}: Props & { about: string; setAbout: (id: string) => void; onClose: () => void }) {
+function WhatsAppSheet({
+  firstName, listings, about, link, whatsappUrl, onClose,
+}: Props & { about: string; whatsappUrl?: string; onClose: () => void }) {
   const picked = listings.find((l) => l.id === about);
-  const [name, setName] = useState("");
-  const [phone, setPhone] = useState("");
-  const [body, setBody] = useState<string | null>(null);
-  const [sent, setSent] = useState(false);
-  const draft = picked
-    ? `Hi ${firstName}, is the ${picked.price_label} plot in ${picked.place_label} still available?`
-    : `Hi ${firstName}, I'd like to know more about your listings.`;
-  const ready = name.trim().length > 1 && phone.replace(/\D/g, "").length >= 10;
-
-  if (sent) {
-    return (
-      <Sheet title="Message sent" onClose={onClose}>
-        <h2 className="font-display text-[30px] font-extrabold leading-tight text-primary">Sent to {firstName}</h2>
-        <p className="mt-2 text-[15px] leading-relaxed text-[#4a4a4a]">
-          {firstName} gets your message and number right away and replies on {phone || "your phone"}.
-        </p>
-        <p className="mt-4 rounded-2xl bg-[#f3f0ec] px-4 py-3 text-sm text-[#4a4a4a]">
-          Preview: nothing was sent. The message endpoint goes live with the agent page backend.
-        </p>
-        <button type="button" onClick={onClose} className="mt-6 h-14 w-full rounded-full bg-[#222] font-extrabold text-white">
-          Done
-        </button>
-      </Sheet>
-    );
-  }
-
+  const text = whatsappText(firstName, link.url, picked);
+  const href = whatsappUrl ? `${whatsappUrl}${whatsappUrl.includes("?") ? "&" : "?"}text=${encodeURIComponent(text)}` : undefined;
   return (
-    <Sheet title={`Message ${agentName}`} onClose={onClose}>
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (ready) setSent(true);
-        }}
-        className="flex flex-col gap-3"
-      >
-        <div className="flex items-center gap-3">
-          {avatarUrl ? (
-            <Image src={avatarUrl} alt="" width={48} height={48} className="h-12 w-12 rounded-full object-cover" />
-          ) : null}
-          <h2 className="font-display text-[28px] font-extrabold leading-none text-primary">Message {firstName}</h2>
-        </div>
-        <Field label="About">
-          <select value={about} onChange={(e) => setAbout(e.target.value)} className={input}>
-            <option value="">A general question</option>
-            {listings.map((l) => (
-              <option key={l.id} value={l.id}>
-                {l.price_label} · {l.place_label}
-              </option>
-            ))}
-          </select>
-        </Field>
-        <Field label="Your name">
-          <input value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" className={input} />
-        </Field>
-        <Field label="Your phone or WhatsApp number">
-          <input
-            value={phone}
-            onChange={(e) => setPhone(e.target.value)}
-            type="tel"
-            inputMode="tel"
-            autoComplete="tel"
-            placeholder="0803 000 0000 or +44…"
-            className={input}
-          />
-        </Field>
-        <Field label="Message">
-          <textarea
-            value={body ?? draft}
-            onChange={(e) => setBody(e.target.value)}
-            rows={3}
-            className={`${input} h-auto py-3 leading-relaxed`}
-          />
-        </Field>
-        <button
-          type="submit"
-          disabled={!ready}
-          aria-describedby="send-hint"
-          className="mt-2 h-14 rounded-full bg-[#222] font-interactive text-base font-semibold text-white transition-[background-color,transform] active:scale-[0.98] disabled:bg-[#bdb8b1]"
+    <Sheet title="Before you pay anything" onClose={onClose}>
+      <h2 className="pr-12 font-display text-[32px] font-extrabold leading-[0.95] tracking-[-0.02em] text-primary">
+        Before you pay anything
+      </h2>
+      <ol className="mt-5 flex flex-col gap-3">
+        {RULES.map((r, i) => (
+          <li key={r.title} className="agent-tile flex gap-3" style={{ "--i": i } as React.CSSProperties}>
+            <span className="flex h-7 w-7 flex-none items-center justify-center rounded-full bg-[#222] font-interactive text-[13px] font-semibold text-white">
+              {i + 1}
+            </span>
+            <span>
+              <span className="block text-[16px] font-extrabold leading-snug text-primary">{r.title}</span>
+              <span className="block text-sm text-secondary">{r.body}</span>
+            </span>
+          </li>
+        ))}
+      </ol>
+
+      <p className="mt-6 text-[13px] font-bold text-secondary">Your first message</p>
+      <p className="mt-1.5 whitespace-pre-line rounded-2xl rounded-tl-md bg-white px-4 py-3 text-[15px] leading-relaxed text-primary shadow-[0_1px_0_rgba(9,5,3,0.06)] ring-1 ring-border-rule [overflow-wrap:anywhere]">
+        {text}
+      </p>
+
+      {href ? (
+        <a
+          href={href}
+          target="_blank"
+          rel="noopener"
+          onClick={onClose}
+          className="mt-5 flex h-14 items-center justify-center gap-2 rounded-full bg-[#222] font-interactive text-base font-semibold text-white transition-transform active:scale-[0.98]"
         >
-          Send to {firstName}
-        </button>
-        {!ready ? (
-          <p id="send-hint" className="-mt-1 text-center text-[13px] text-secondary">
-            Add your name and number to send.
+          <WhatsAppIcon /> Open WhatsApp
+        </a>
+      ) : (
+        <>
+          <button type="button" disabled className="mt-5 flex h-14 w-full items-center justify-center gap-2 rounded-full bg-[#222] font-interactive text-base font-semibold text-white opacity-60">
+            <WhatsAppIcon /> Open WhatsApp
+          </button>
+          <p className="mt-2 text-center text-[13px] text-secondary">
+            Preview: this opens WhatsApp with {firstName}’s verified number once agent pages go live.
           </p>
-        ) : null}
-        <p className="flex gap-2 text-[13px] leading-snug text-secondary">
-          <ShieldIcon /> Terrain keeps a copy of this message. Never pay anyone to “hold” a plot before you’ve seen its papers.
-        </p>
-      </form>
+        </>
+      )}
+      <p className="mt-4 text-center text-[13px] leading-snug text-secondary">
+        Terrain checked {firstName}’s identity. Terrain doesn’t hold money or check every title.
+      </p>
     </Sheet>
   );
 }
+
+// The rules a buyer must hear before the chat leaves Terrain.
+const RULES = [
+  { title: "Never pay to “hold” a plot.", body: "No inspection fees, no deposits before you’ve seen it." },
+  { title: "See the papers, and get them checked.", body: "Ask for the C of O or deed. A lawyer can confirm it at the land registry." },
+  { title: "Visit the plot before you pay.", body: "Go yourself or send someone you trust. Pay a company account, never a personal one." },
+];
 
 function ShareSheet({ link, onClose }: { link: Props["link"]; onClose: () => void }) {
   const [svg, setSvg] = useState("");
@@ -488,22 +463,10 @@ function ShareSheet({ link, onClose }: { link: Props["link"]; onClose: () => voi
   );
 }
 
-const input =
-  "h-12 w-full rounded-xl border border-[#cfc9c1] bg-white px-4 text-base text-primary outline-none focus:border-[#222] focus:ring-2 focus:ring-[#222]/15";
-
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
+function WhatsAppIcon() {
   return (
-    <label className="flex flex-col gap-1.5 text-[13px] font-bold text-[#3a3a3a]">
-      {label}
-      {children}
-    </label>
-  );
-}
-
-function ChatIcon() {
-  return (
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" aria-hidden="true">
-      <path d="M4 5h16v11H8l-4 4z" />
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2Zm0 18.2a8.2 8.2 0 0 1-4.2-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2Zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8-.2-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.3-.4.2-.4.7-1.3.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2c0 1.3.9 2.5 1 2.7.2.2 1.8 2.8 4.4 3.9 1.6.7 2.3.8 3.1.6.5-.1 1.5-.6 1.7-1.2.2-.6.2-1.1.2-1.2-.1-.1-.3-.2-.5-.3Z" />
     </svg>
   );
 }

@@ -5,6 +5,8 @@ import type { Listing } from "./types";
 export type AgentListing = Listing & {
   price_label?: string;
   certificate_label?: string;
+  /** Terrain's record number for the listing, e.g. "TR-2026-000015". */
+  record_number?: string;
 };
 
 /** An agent's public page. Every label arrives ready to show and the
@@ -31,6 +33,11 @@ export type AgentPage = {
    *  endpoint yet; the preview fills them in (see the page). */
   bio?: string;
   intro_video_url?: string;
+  /** Opens WhatsApp with the agent. TODO(backend): a Terrain redirect
+   *  (/v1/agents/{handle}/whatsapp?text=…) that counts the tap and sends
+   *  the buyer to wa.me on the phone verified at sign-up, so the number
+   *  is never printed on the page and is never one the agent typed in. */
+  whatsapp_url?: string;
 };
 
 export function getAgentPage(id: string) {
@@ -70,4 +77,12 @@ export function firstVideo(listings: AgentListing[]) {
     if (v) return v;
   }
   return undefined;
+}
+
+/** The first WhatsApp message, filled in so the buyer keeps a record of
+ *  what was offered: the plot, its Terrain record number and the page. */
+export function whatsappText(first: string, pageUrl: string, l?: AgentListing) {
+  if (!l) return `Hi ${first}, I found your page on Terrain and I'd like to ask about your listings.\n${pageUrl}`;
+  const ref = l.record_number ? ` (${l.record_number})` : "";
+  return `Hi ${first}, I saw your ${l.price_label} plot in ${l.place_label} on Terrain${ref}. Is it still available?\n${pageUrl}`;
 }
