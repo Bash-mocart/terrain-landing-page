@@ -9,19 +9,19 @@ export type AgentListing = Listing & {
   record_number?: string;
 };
 
-/** An agent's public page. Every label arrives ready to show and the
- *  listings are capped by the server.
- *
- *  Preview: this reads the staff profile (`GET /v1/staff/{id}`).
- *  `GET /v1/agents/{handle}` (terra-backend feat/agent-pages) replaces it
- *  and adds the handle, bio, link and independent agents. */
+/** An agent's public page (`GET /v1/agents/{handle}`, what
+ *  {handle}.terrain.realestate shows). Every label arrives ready to show
+ *  and the listings are capped by the server. */
 export type AgentPage = {
   id: string;
+  /** Set when read by handle. */
+  handle?: string;
   name: string;
   avatar_url: string;
   role_label: string;
   verified: boolean;
   verified_label: string;
+  /** Missing for an independent agent. */
   company?: { id: string; name: string; logo_url: string; verified: boolean };
   reply_label?: string;
   stats: { value: string; label: string }[];
@@ -40,17 +40,21 @@ export type AgentPage = {
   whatsapp_url?: string;
 };
 
-export function getAgentPage(id: string) {
-  return api.get<AgentPage>(`/v1/staff/${encodeURIComponent(id)}`, {
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** By handle; a staff member's id still opens their profile (old links). */
+export function getAgentPage(handleOrId: string) {
+  const path = UUID.test(handleOrId) ? "/v1/staff/" : "/v1/agents/";
+  return api.get<AgentPage>(path + encodeURIComponent(handleOrId), {
     next: { revalidate: 60 },
   });
 }
 
-/** The agent's link as it reads in a bio. Preview: the handle is the
- *  first name until agents claim one. */
+/** The agent's link as it reads in a bio. Before they claim a handle,
+ *  their profile on terrain.ng. */
 export function agentLink(page: AgentPage) {
-  const handle = firstName(page.name).toLowerCase().replace(/[^a-z0-9-]/g, "");
-  return { label: `${handle}.terrain.realestate`, url: `https://${handle}.terrain.realestate` };
+  if (!page.handle) return { label: `terrain.ng/agent/${page.id}`, url: `https://terrain.ng/agent/${page.id}` };
+  return { label: `${page.handle}.terrain.realestate`, url: `https://${page.handle}.terrain.realestate` };
 }
 
 export function firstName(name: string) {

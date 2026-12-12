@@ -1,0 +1,19 @@
+# The agent pages on Terrain's server. lunor_nginx sends terrain.realestate
+# and *.terrain.realestate to host.docker.internal:3200.
+# Run with: docker compose -f docker-compose.agent.yml --env-file ~/terrain-agent-site.env up -d --build
+services:
+  agent-site:
+    build:
+      context: .
+      args:
+        NEXT_PUBLIC_TERRAIN_API_URL: ${NEXT_PUBLIC_TERRAIN_API_URL:-https://api.terrain.ng}
+        NEXT_PUBLIC_MAPBOX_TOKEN: ${NEXT_PUBLIC_MAPBOX_TOKEN}
+        NEXT_PUBLIC_TURNSTILE_SITE_KEY: ${NEXT_PUBLIC_TURNSTILE_SITE_KEY:-}
+        NEXT_PUBLIC_META_PIXEL_ID: ${NEXT_PUBLIC_META_PIXEL_ID:-}
+    image: terrain-agent-site:latest
+    container_name: terrain-agent-site
+    restart: unless-stopped
+    ports:
+      - "3200:3000"
+    mem_limit: 512m
+    cpus: 1.0

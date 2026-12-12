@@ -1,6 +1,9 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  // The agent pages' server image (Dockerfile) runs the standalone build;
+  // Vercel (terrain.ng) builds without it.
+  output: process.env.NEXT_STANDALONE ? "standalone" : undefined,
   // The trust-dossier subpage folded back into the landing; keep old
   // links and search results working.
   // Apple fetches this to let the Terrain app open /invite/* links. It has
