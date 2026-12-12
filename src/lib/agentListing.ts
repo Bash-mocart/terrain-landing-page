@@ -53,6 +53,18 @@ export type ImportedVideo = {
 
 export type Place = { address: string; city: string; state: string };
 
+/** What the server read in an imported post, for the form to fill in. Any
+ *  field the post doesn't state is missing. Warnings are display-ready. */
+export type PostDetails = {
+  kind?: string;
+  price?: number;
+  size?: number;
+  unit?: "plots" | "sqm";
+  title_document?: string;
+  area?: string;
+  warnings?: string[];
+};
+
 export const getEligibility = () =>
   api.get<Eligibility>("/v1/agent/eligibility");
 export const getRules = () => api.get<ListingRules>("/v1/listings/rules");
@@ -63,9 +75,10 @@ export const getVideoImport = () =>
     .then((r) => r.value ?? {});
 export const importVideo = (url: string) =>
   api.post<ImportedVideo>("/v1/agent/uploads/import", { url: url.trim() });
+export const readImport = (videoUrl: string) =>
+  api.post<PostDetails>("/v1/agent/uploads/read", { video_url: videoUrl });
 export const createAgentListing = (body: Record<string, unknown>) =>
   api.post<{ id: string }>("/v1/agent/listings", body);
-
 
 /** Presign, then PUT the bytes straight to Terrain's media store. Resolves
  *  to the public URL the listing sends. */

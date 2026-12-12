@@ -14,15 +14,18 @@ const STYLE = "mapbox://styles/mapbox/satellite-streets-v12";
  *  town or district first. */
 export function PinMap({
   initial,
+  initialQuery = "",
   onPin,
 }: {
   initial: { lng: number; lat: number } | null;
+  /** A town or district to search for first (read from an imported post). */
+  initialQuery?: string;
   onPin: (p: { lng: number; lat: number }) => void;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const mapRef = useRef<mapboxgl.Map | null>(null);
   const onPinRef = useRef(onPin);
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(initialQuery);
   const [results, setResults] = useState<PlaceSearchResult[]>([]);
   const [moving, setMoving] = useState(false);
 

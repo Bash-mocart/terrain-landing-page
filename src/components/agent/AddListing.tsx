@@ -12,6 +12,7 @@ import {
   getTaxonomy,
   getVideoImport,
   importVideo,
+  readImport,
   reversePlace,
   uploadFile,
   type Eligibility,
@@ -54,6 +55,11 @@ type Draft = {
   price: string;
   certificate: string;
   description: string;
+  // From reading an imported post: a town or district for the map search,
+  // warnings about the video, and whether any field was filled in.
+  area: string;
+  warnings: string[];
+  filled: boolean;
 };
 
 const STORE = "terra_agent_listing_draft";
@@ -74,6 +80,9 @@ const fresh = (): Draft => ({
   price: "",
   certificate: "",
   description: "",
+  area: "",
+  warnings: [],
+  filled: false,
 });
 
 const digits = (s: string) => s.replace(/\D/g, "");
@@ -347,7 +356,14 @@ export function AddListing() {
 
         {step === 1 ? (
           <>
-            <Question title="Price and place" />
+            <Question
+              title="Price and place"
+              hint={
+                draft.filled
+                  ? "Filled in from your post. Check each one."
+                  : undefined
+              }
+            />
             <input
               inputMode="numeric"
               value={naira(draft.price)}
@@ -388,6 +404,7 @@ export function AddListing() {
             <div className="mt-5">
               <PinMap
                 initial={draft.pin}
+                initialQuery={draft.pin ? "" : draft.area}
                 onPin={(p) => {
                   set({ pin: { lng: p.lng, lat: p.lat } });
                   reversePlace(p.lng, p.lat)
@@ -482,6 +499,7 @@ function MediaPicker({
   const [link, setLink] = useState("");
   const [importing, setImporting] = useState(false);
   const [importError, setImportError] = useState("");
+  const [reading, setReading] = useState(false);
   const full = draft.media.length >= rules.max_photos;
 
   const bringIn = async () => {
@@ -512,6 +530,34 @@ function MediaPicker({
           : d,
       );
       setLink("");
+      setImporting(false);
+      // Then read the post for the price, size and title: it fills only
+      // what the agent hasn't typed, and they check it on the next screens.
+      setReading(true);
+      try {
+        const p = await readImport(v.video_url);
+        setDraft((d) => {
+          if (!d) return d;
+          const next = {
+            ...d,
+            warnings: [...d.warnings, ...(p.warnings ?? [])],
+          };
+          if (!d.kind && p.kind) next.kind = p.kind;
+          if (!d.price && p.price) next.price = String(p.price);
+          if (!d.size && p.size && p.unit)
+            Object.assign(next, { size: String(p.size), unit: p.unit });
+          if (!d.certificate && p.title_document)
+            next.certificate = p.title_document;
+          if (!d.area && p.area) next.area = p.area;
+          next.filled =
+            d.filled || !!(p.kind || p.price || p.size || p.title_document);
+          return next;
+        });
+      } catch {
+        // Reading is a help, not a step: the agent fills the form in.
+      } finally {
+        setReading(false);
+      }
     } catch (e) {
       setImportError(
         e instanceof ApiError
@@ -550,6 +596,23 @@ function MediaPicker({
           {importError}
         </p>
       ) : null}
+      {reading ? (
+        <p
+          className="mt-2 animate-pulse text-[13px] text-secondary"
+          role="status"
+        >
+          Reading the post for the price, size and title…
+        </p>
+      ) : null}
+      {draft.warnings.map((w) => (
+        <p
+          key={w}
+          className="mt-3 rounded-2xl border border-border-rule bg-white px-4 py-3 text-[14px] font-semibold leading-snug text-primary"
+          role="alert"
+        >
+          {w}
+        </p>
+      ))}
       <Uploader
         label="Photos or videos"
         accept="image/jpeg,image/png,video/mp4,video/quicktime"
