@@ -29,9 +29,13 @@ export type AgentPage = {
   /** Every live listing with its coordinates, for the map and filters. */
   map_listings: AgentListing[];
   see_all_label?: string;
-  /** The agent's own words and their 15-second intro. Not on the staff
-   *  endpoint yet; the preview fills them in (see the page). */
+  /** The agent's own words; missing until they write some. */
   bio?: string;
+  /** Their page's address as a bio shows it: {handle}.terrain.realestate,
+   *  or their terrain.ng profile before they claim a handle. */
+  link: { url: string; label: string };
+  /** Their 15-second intro. TODO(backend): not stored yet, so the story
+   *  ring stays off. */
   intro_video_url?: string;
   /** Opens WhatsApp with the agent. TODO(backend): a Terrain redirect
    *  (/v1/agents/{handle}/whatsapp?text=…) that counts the tap and sends
@@ -42,19 +46,15 @@ export type AgentPage = {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/** A staff member's id, from the profile links before handles. */
+export const isStaffId = (s: string) => UUID.test(s);
+
 /** By handle; a staff member's id still opens their profile (old links). */
 export function getAgentPage(handleOrId: string) {
-  const path = UUID.test(handleOrId) ? "/v1/staff/" : "/v1/agents/";
+  const path = isStaffId(handleOrId) ? "/v1/staff/" : "/v1/agents/";
   return api.get<AgentPage>(path + encodeURIComponent(handleOrId), {
     next: { revalidate: 60 },
   });
-}
-
-/** The agent's link as it reads in a bio. Before they claim a handle,
- *  their profile on terrain.ng. */
-export function agentLink(page: AgentPage) {
-  if (!page.handle) return { label: `terrain.ng/agent/${page.id}`, url: `https://terrain.ng/agent/${page.id}` };
-  return { label: `${page.handle}.terrain.realestate`, url: `https://${page.handle}.terrain.realestate` };
 }
 
 export function firstName(name: string) {
@@ -73,15 +73,6 @@ export function photo(l: AgentListing) {
 }
 
 const VIDEO = /\.(mp4|mov|webm|m4v)(\?|$)/i;
-
-/** The first video among the listings' media. */
-export function firstVideo(listings: AgentListing[]) {
-  for (const l of listings) {
-    const v = l.image_urls?.find((u) => VIDEO.test(u));
-    if (v) return v;
-  }
-  return undefined;
-}
 
 /** The first WhatsApp message, filled in so the buyer keeps a record of
  *  what was offered: the plot, its Terrain record number and the page. */

@@ -26,11 +26,10 @@ type ProfileProps = Props & {
   verifiedLabel: string;
   company?: AgentPage["company"];
   replyLabel?: string;
-  bio: string;
-  bioIsSample: boolean;
+  bio?: string;
   /** Server stats, e.g. [{value:"5", label:"live listings"}]. */
   stats: { value: string; label: string }[];
-  introVideo?: { url: string; isSample: boolean };
+  introVideo?: { url: string };
   whatsappUrl?: string;
 };
 
@@ -169,11 +168,12 @@ export function AgentProfile(props: ProfileProps) {
         </p>
       </section>
 
-      <section className="px-5 pt-8">
-        <h2 className="font-display text-[26px] font-extrabold leading-none text-primary">About {firstName}</h2>
-        <p className="mt-3 whitespace-pre-line text-[15px] leading-relaxed text-[#3a3a3a]">{props.bio}</p>
-        {props.bioIsSample ? <p className="mt-2 text-[13px] text-secondary">Sample bio · agents write their own</p> : null}
-      </section>
+      {props.bio ? (
+        <section className="px-5 pt-8">
+          <h2 className="font-display text-[26px] font-extrabold leading-none text-primary">About {firstName}</h2>
+          <p className="mt-3 whitespace-pre-line text-[15px] leading-relaxed text-[#3a3a3a]">{props.bio}</p>
+        </section>
+      ) : null}
 
       <section className="pt-8">
         <h2 className="px-5 font-display text-[26px] font-extrabold leading-none text-primary">Listings</h2>
@@ -264,7 +264,7 @@ function GoldSeal() {
 
 function VideoSheet({
   video, firstName, onClose, onMessage,
-}: { video: { url: string; isSample: boolean }; firstName: string; onClose: () => void; onMessage: () => void }) {
+}: { video: { url: string }; firstName: string; onClose: () => void; onMessage: () => void }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     document.addEventListener("keydown", onKey);
@@ -277,7 +277,6 @@ function VideoSheet({
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
       </button>
       <div className="px-5 pb-6 pt-3">
-        {video.isSample ? <p className="mb-3 text-center text-xs font-bold text-white/70">Preview: one of {firstName}’s listing videos stands in for the intro</p> : null}
         <button type="button" onClick={onMessage} className="mx-auto flex h-14 w-full max-w-[440px] items-center justify-center gap-2 rounded-full bg-white font-extrabold text-primary">
           <WhatsAppIcon /> WhatsApp {firstName}
         </button>
