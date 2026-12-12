@@ -24,13 +24,15 @@ import {
 const PinMap = dynamic(() => import("./PinMap").then((m) => m.PinMap), {
   ssr: false,
   loading: () => (
-    <div className="h-[52dvh] min-h-[320px] animate-pulse rounded-3xl bg-[#e8e4dc]" />
+    <div className="h-[44dvh] min-h-[280px] animate-pulse rounded-3xl bg-[#e8e4dc]" />
   ),
 });
 
-// The app's listing wizard (terra-land lib/screens/d1_v2), one question at a
-// time, for an independent agent on the web. It sends to the agent's own
-// route, POST /v1/agent/listings, which holds it for Terrain's review.
+// An independent agent adds a property in three screens: the property
+// (land or a home, then its video and photos, or an Instagram/TikTok
+// link), its price and place, then its papers. Everything else the app's
+// wizard asks is optional and left out. It sends to the agent's own route,
+// POST /v1/agent/listings, which titles it and holds it for Terrain's review.
 
 type Media = {
   id: string;
@@ -41,36 +43,22 @@ type Media = {
   progress: number;
   error?: string;
 };
-type Plan = { months: number; deposit: string };
 type Draft = {
   clientDraftId: string;
-  kind: "land" | "house" | "";
-  subtype: string;
+  kind: string;
   media: Media[];
   pin: { lng: number; lat: number } | null;
   place: Place | null;
   size: string;
-  unit: "plots" | "sqm" | "acres" | "hectares";
+  unit: "plots" | "sqm";
   price: string;
-  negotiable: boolean;
-  bestPrice: string;
-  plans: Plan[];
   certificate: string;
   docs: Media[];
-  title: string;
   description: string;
 };
 
 const STORE = "terra_agent_listing_draft";
-const STEPS = [
-  "What",
-  "Photos",
-  "Where",
-  "Size & price",
-  "Payment plan",
-  "Title document",
-  "Review",
-] as const;
+const STEPS = ["The property", "Price and place", "The papers"] as const;
 // Mirrors the upload caps in terra-backend internal/upload/presign.go.
 // TODO(backend): serve these in /v1/listings/rules.
 const MAX_VIDEO_BYTES = 200 * 1024 * 1024;
@@ -79,19 +67,14 @@ const MAX_FILE_BYTES = 20 * 1024 * 1024;
 const fresh = (): Draft => ({
   clientDraftId: crypto.randomUUID(),
   kind: "",
-  subtype: "",
   media: [],
   pin: null,
   place: null,
   size: "",
   unit: "plots",
   price: "",
-  negotiable: true,
-  bestPrice: "",
-  plans: [],
   certificate: "",
   docs: [],
-  title: "",
   description: "",
 });
 
@@ -140,8 +123,9 @@ export function AddListing() {
       ) as Draft | null;
       // eslint-disable-next-line react-hooks/set-state-in-effect -- restoring from storage once, after mount
       setDraft(
-        saved
+        saved && "unit" in saved
           ? {
+              ...fresh(),
               ...saved,
               media: saved.media.filter((m) => m.url),
               docs: saved.docs.filter((m) => m.url),
@@ -159,7 +143,10 @@ export function AddListing() {
       ...draft,
       media: draft.media
         .filter((m) => m.url)
-        .map((m) => ({ ...m, preview: m.video ? undefined : m.url })),
+        .map((m) => ({
+          ...m,
+          preview: m.video ? m.preview?.replace(/^blob:.*/, "") : m.url,
+        })),
       docs: draft.docs.filter((m) => m.url),
     };
     localStorage.setItem(STORE, JSON.stringify(keep));
@@ -187,7 +174,7 @@ export function AddListing() {
               sessionStorage.setItem(AFTER_LOGIN_KEY, "/agent/new");
               window.location.href = "/login";
             }}
-            className="mt-6 flex h-14 w-full items-center justify-center rounded-full bg-[#222] font-interactive text-base font-semibold text-white"
+            className={`mt-6 ${PRIMARY}`}
           >
             Sign in
           </button>
@@ -225,72 +212,48 @@ export function AddListing() {
               setStep(0);
               setDone(false);
             }}
-            className="mt-6 flex h-14 w-full items-center justify-center rounded-full bg-[#222] font-interactive text-base font-semibold text-white"
+            className={`mt-6 ${PRIMARY}`}
           >
-            Add another listing
+            Add another
           </button>
         </Notice>
       </Shell>
     );
   }
 
-  const type = taxonomy.types.find((t) => t.slug === draft.kind);
-  const subtypeName =
-    type?.subtypes.find((s) => s.slug === draft.subtype)?.name ?? "";
   const stills = draft.media.filter((m) => m.url && !m.video).length;
-  const uploading =
-    draft.media.some((m) => !m.url && !m.error) ||
-    draft.docs.some((m) => !m.url && !m.error);
-  const sizeSqm =
-    Number(draft.size || 0) *
-    { plots: rules.plot_sqm, sqm: 1, acres: 4046.86, hectares: 10000 }[
-      draft.unit
-    ];
+  const mediaBusy = draft.media.some((m) => !m.url && !m.error);
+  const docsBusy = draft.docs.some((m) => !m.url && !m.error);
   const price = Number(draft.price || 0);
+  const sizeSqm =
+    Number(draft.size || 0) * (draft.unit === "plots" ? rules.plot_sqm : 1);
 
-  // The step's gate, as the hint shown under Continue; "" = can continue.
+  // What still stands between the agent and the next screen; "" = nothing.
   const blocker = [
-    !draft.kind || !draft.subtype ? "Pick what you’re listing." : "",
-    uploading
-      ? "Wait for the uploads to finish."
-      : stills < rules.min_photos
-        ? `Add at least ${rules.min_photos} photos.`
-        : "",
-    !draft.pin ? "Move the map until the pin is on the property." : "",
-    !(sizeSqm > 0)
-      ? "Enter the size."
-      : price < rules.min_price_naira
-        ? `The minimum price is ${naira(String(rules.min_price_naira))}.`
-        : draft.negotiable && draft.bestPrice && Number(draft.bestPrice) > price
-          ? "Your best price can’t be more than the asking price."
+    !draft.kind
+      ? "Pick land or a home."
+      : mediaBusy
+        ? "Wait for the uploads to finish."
+        : stills < rules.min_photos
+          ? `Add at least ${rules.min_photos} photos.`
           : "",
-    draft.plans.some(
-      (p) =>
-        !(
-          Number(p.deposit) >= 0 &&
-          p.deposit !== "" &&
-          Number(p.deposit) < price
-        ),
-    )
-      ? "A deposit must be less than the price."
-      : new Set(draft.plans.map((p) => p.months)).size !== draft.plans.length
-        ? "Each payment plan needs a different length."
-        : "",
+    price < rules.min_price_naira
+      ? `Enter the price (at least ${naira(String(rules.min_price_naira))}).`
+      : !(sizeSqm > 0)
+        ? "Enter the size."
+        : !draft.pin
+          ? "Move the map until the pin is on the property."
+          : "",
     !draft.certificate
       ? "Pick the title document."
-      : uploading
+      : docsBusy
         ? "Wait for the upload to finish."
         : !draft.docs.some((d) => d.url)
-          ? "Add a photo or scan of the title document."
-          : "",
-    draft.description.trim().length < rules.about_min_chars
-      ? `Describe the property in at least ${rules.about_min_chars} characters.`
-      : "",
+          ? "Add a photo or scan of it."
+          : draft.description.trim().length < rules.about_min_chars
+            ? `Say a little about it (at least ${rules.about_min_chars} characters).`
+            : "",
   ][step];
-
-  const autoTitle = [subtypeName, draft.place?.city && `in ${draft.place.city}`]
-    .filter(Boolean)
-    .join(" ");
 
   const submit = async () => {
     setSending(true);
@@ -298,15 +261,11 @@ export function AddListing() {
     try {
       await createAgentListing({
         client_draft_id: draft.clientDraftId,
-        // TODO(backend): title the listing server-side when it's left blank, as the app does.
-        title: draft.title.trim() || autoTitle,
-        description: draft.description.trim(),
         type_slug: draft.kind,
-        subtype_slug: draft.subtype,
-        property_type: draft.subtype,
         listing_kind: draft.kind === "land" ? "land" : "property",
+        description: draft.description.trim(),
         price,
-        size_sqm: Math.round(sizeSqm * 100) / 100,
+        size_sqm: sizeSqm,
         longitude: draft.pin!.lng,
         latitude: draft.pin!.lat,
         address: draft.place?.address || "Pin location",
@@ -315,14 +274,6 @@ export function AddListing() {
         certificate_type: draft.certificate,
         image_urls: draft.media.flatMap((m) => (m.url ? [m.url] : [])),
         document_urls: draft.docs.flatMap((m) => (m.url ? [m.url] : [])),
-        payment_plans: draft.plans.map((p) => ({
-          duration_months: p.months,
-          deposit_naira: Number(p.deposit),
-        })),
-        negotiable: draft.negotiable,
-        ...(draft.negotiable && Number(draft.bestPrice) > 0
-          ? { best_price: Number(draft.bestPrice) }
-          : {}),
         boundary_approximate: true,
       });
       localStorage.removeItem(STORE);
@@ -362,7 +313,7 @@ export function AddListing() {
             </Link>
           )}
           <p className="ml-auto text-[13px] font-bold text-secondary">
-            {step + 1} of {STEPS.length} · {STEPS[step]}
+            {step + 1} of {STEPS.length}
           </p>
         </div>
         <div className="mt-3 flex gap-1" aria-hidden="true">
@@ -382,286 +333,100 @@ export function AddListing() {
       >
         {step === 0 ? (
           <>
-            <Question title="What are you listing?" />
+            <Question title="Add your property" />
             <div className="grid grid-cols-2 gap-3">
               {taxonomy.types.map((t) => (
                 <Choice
                   key={t.slug}
                   active={draft.kind === t.slug}
-                  onClick={() =>
-                    set({ kind: t.slug as Draft["kind"], subtype: "" })
-                  }
+                  onClick={() => set({ kind: t.slug })}
                   big
                 >
-                  {t.name}
+                  {t.slug === "land" ? "Land" : "A home"}
                 </Choice>
               ))}
             </div>
-            {type ? (
-              <>
-                <p className="mb-3 mt-7 text-[15px] font-bold text-primary">
-                  What kind?
-                </p>
-                <div className="flex flex-wrap gap-2">
-                  {type.subtypes.map((s) => (
-                    <Choice
-                      key={s.slug}
-                      active={draft.subtype === s.slug}
-                      onClick={() => set({ subtype: s.slug })}
-                    >
-                      {s.name}
-                    </Choice>
-                  ))}
-                </div>
-              </>
-            ) : null}
+            <MediaPicker
+              draft={draft}
+              setDraft={setDraft}
+              rules={rules}
+              importCfg={importCfg}
+            />
           </>
         ) : null}
 
         {step === 1 ? (
-          <PhotosStep
-            draft={draft}
-            setDraft={setDraft}
-            rules={rules}
-            importCfg={importCfg}
-            isLand={draft.kind === "land"}
-          />
-        ) : null}
-
-        {step === 2 ? (
           <>
-            <Question
-              title={`Where is your ${draft.kind === "land" ? "plot" : "home"}?`}
-              hint="Move the map until the pin sits on it."
+            <Question title="Price and place" />
+            <input
+              inputMode="numeric"
+              value={naira(draft.price)}
+              onChange={(e) => set({ price: digits(e.target.value) })}
+              placeholder="Price (₦)"
+              className={`${INPUT} w-full`}
+              aria-label="Price"
             />
-            <PinMap
-              initial={draft.pin}
-              onPin={(p) => {
-                set({ pin: { lng: p.lng, lat: p.lat } });
-                reversePlace(p.lng, p.lat)
-                  .then((place) => place && set({ place }))
-                  .catch(() => {});
-              }}
-            />
-            <p className="mt-3 min-h-6 text-[15px] text-primary">
-              {draft.place?.address ?? ""}
-            </p>
-          </>
-        ) : null}
-
-        {step === 3 ? (
-          <>
-            <Question title="How much, and how big?" />
-            <Label>Size</Label>
-            <div className="flex gap-2">
+            <div className="mt-3 flex gap-2">
               <input
                 inputMode="decimal"
                 value={draft.size}
                 onChange={(e) =>
                   set({ size: e.target.value.replace(/[^\d.]/g, "") })
                 }
-                placeholder="0"
+                placeholder="Size"
                 className={`${INPUT} min-w-0 flex-1`}
                 aria-label="Size"
               />
-              <select
-                value={draft.unit}
-                onChange={(e) => set({ unit: e.target.value as Draft["unit"] })}
-                className={`${INPUT} w-36 flex-none px-3`}
+              <div
+                className="flex flex-none rounded-2xl border border-border-rule bg-white p-1"
+                role="group"
                 aria-label="Unit"
               >
-                <option value="plots">Plots</option>
-                <option value="sqm">sqm</option>
-                <option value="acres">Acres</option>
-                <option value="hectares">Hectares</option>
-              </select>
+                {(["plots", "sqm"] as const).map((u) => (
+                  <button
+                    key={u}
+                    type="button"
+                    aria-pressed={draft.unit === u}
+                    onClick={() => set({ unit: u })}
+                    className={`min-w-16 rounded-xl px-3 font-interactive text-[15px] font-semibold ${draft.unit === u ? "bg-[#222] text-white" : "text-primary"}`}
+                  >
+                    {u === "plots" ? "Plots" : "sqm"}
+                  </button>
+                ))}
+              </div>
             </div>
-            {draft.unit === "plots" ? (
-              <p className="mt-1.5 text-[13px] text-secondary">
-                A plot is {rules.plot_sqm} sqm.
-              </p>
-            ) : null}
-            <Label>Asking price</Label>
-            <input
-              inputMode="numeric"
-              value={naira(draft.price)}
-              onChange={(e) => set({ price: digits(e.target.value) })}
-              placeholder="₦0"
-              className={`${INPUT} w-full`}
-              aria-label="Asking price"
-            />
-            <label className="mt-5 flex min-h-12 items-center justify-between gap-4 rounded-2xl border border-border-rule bg-white px-4 py-3">
-              <span>
-                <span className="block text-[15px] font-bold text-primary">
-                  Open to offers
-                </span>
-                <span className="block text-[13px] text-secondary">
-                  {draft.negotiable
-                    ? "Buyers can message you to negotiate."
-                    : "Buyers see this as your final price."}
-                </span>
-              </span>
-              <input
-                type="checkbox"
-                checked={draft.negotiable}
-                onChange={(e) => set({ negotiable: e.target.checked })}
-                className="h-6 w-6 accent-[#222]"
+            <div className="mt-5">
+              <PinMap
+                initial={draft.pin}
+                onPin={(p) => {
+                  set({ pin: { lng: p.lng, lat: p.lat } });
+                  reversePlace(p.lng, p.lat)
+                    .then((place) => place && set({ place }))
+                    .catch(() => {});
+                }}
               />
-            </label>
-            {draft.negotiable ? (
-              <>
-                <Label>Best price (private)</Label>
-                <input
-                  inputMode="numeric"
-                  value={naira(draft.bestPrice)}
-                  onChange={(e) => set({ bestPrice: digits(e.target.value) })}
-                  placeholder="Optional"
-                  className={`${INPUT} w-full`}
-                  aria-label="Best price"
-                />
-                <p className="mt-1.5 text-[13px] text-secondary">
-                  Private. Never shown to buyers.
-                </p>
-              </>
-            ) : null}
-          </>
-        ) : null}
-
-        {step === 4 ? (
-          <>
-            <Question
-              title="Offer a payment plan?"
-              hint="Optional. Buyers filter for plots they can pay in parts."
-            />
-            <div className="flex flex-col gap-4">
-              {draft.plans.map((p, i) => (
-                <div
-                  key={i}
-                  className="rounded-3xl border border-border-rule bg-white p-4"
-                >
-                  <div className="flex items-center justify-between">
-                    <p className="text-[15px] font-bold text-primary">
-                      Plan {i + 1}
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        set({ plans: draft.plans.filter((_, j) => j !== i) })
-                      }
-                      className="min-h-11 px-2 text-[13px] font-bold text-secondary underline"
-                    >
-                      Remove
-                    </button>
-                  </div>
-                  <p className="mb-2 mt-2 text-[13px] font-bold text-secondary">
-                    Pay over
-                  </p>
-                  <div className="flex flex-wrap gap-2">
-                    {rules.payment_plans.durations.map((m) => (
-                      <Choice
-                        key={m}
-                        active={p.months === m}
-                        onClick={() =>
-                          set({
-                            plans: draft.plans.map((q, j) =>
-                              j === i ? { ...q, months: m } : q,
-                            ),
-                          })
-                        }
-                      >
-                        {m} months
-                      </Choice>
-                    ))}
-                  </div>
-                  <p className="mb-2 mt-4 text-[13px] font-bold text-secondary">
-                    Deposit
-                  </p>
-                  <input
-                    inputMode="numeric"
-                    value={naira(p.deposit)}
-                    onChange={(e) =>
-                      set({
-                        plans: draft.plans.map((q, j) =>
-                          j === i
-                            ? { ...q, deposit: digits(e.target.value) }
-                            : q,
-                        ),
-                      })
-                    }
-                    placeholder="₦0"
-                    className={`${INPUT} w-full`}
-                    aria-label={`Plan ${i + 1} deposit`}
-                  />
-                  {price ? (
-                    <div className="mt-2 flex gap-2">
-                      {rules.payment_plans.deposit_percents.map((pct) => (
-                        <button
-                          key={pct}
-                          type="button"
-                          onClick={() =>
-                            set({
-                              plans: draft.plans.map((q, j) =>
-                                j === i
-                                  ? {
-                                      ...q,
-                                      deposit: String(
-                                        Math.round((price * pct) / 100),
-                                      ),
-                                    }
-                                  : q,
-                              ),
-                            })
-                          }
-                          className="min-h-11 rounded-full border border-border-rule bg-white px-4 font-interactive text-[13px] font-semibold text-primary"
-                        >
-                          {pct}%
-                        </button>
-                      ))}
-                    </div>
-                  ) : null}
-                </div>
-              ))}
-              {draft.plans.length < rules.payment_plans.max_plans ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    const used = new Set(draft.plans.map((p) => p.months));
-                    const months =
-                      rules.payment_plans.durations.find((m) => !used.has(m)) ??
-                      rules.payment_plans.durations[0];
-                    set({ plans: [...draft.plans, { months, deposit: "" }] });
-                  }}
-                  className="flex h-14 items-center justify-center rounded-full border border-dashed border-[#222]/40 font-interactive text-base font-semibold text-primary"
-                >
-                  {draft.plans.length
-                    ? "Add another plan"
-                    : "Add a payment plan"}
-                </button>
-              ) : null}
             </div>
+            <p className="mt-3 min-h-6 text-[15px] text-primary">
+              {draft.place?.address ??
+                "Move the map until the pin sits on the property."}
+            </p>
           </>
         ) : null}
 
-        {step === 5 ? (
+        {step === 2 ? (
           <>
             <Question
-              title="Which title document does it have?"
-              hint="Pick the document type, then attach a clear photo or PDF."
+              title="The papers"
+              hint="Which title document does it have? Attach a clear photo or PDF of it."
             />
-            <div className="flex flex-col gap-2">
+            <div className="flex flex-wrap gap-2">
               {rules.title_documents.map((d) => (
                 <Choice
                   key={d.key}
                   active={draft.certificate === d.key}
                   onClick={() => set({ certificate: d.key })}
-                  wide
                 >
-                  <span className="block font-bold">{d.label}</span>
-                  {d.about ? (
-                    <span className="mt-0.5 block text-[13px] font-normal opacity-75">
-                      {d.about}
-                    </span>
-                  ) : null}
+                  {d.label}
                 </Choice>
               ))}
             </div>
@@ -675,84 +440,20 @@ export function AddListing() {
               }
               max={10}
             />
-          </>
-        ) : null}
-
-        {step === 6 ? (
-          <>
-            <Question
-              title="One last look"
-              hint="Terrain reviews it before buyers see it."
-            />
-            <Label>Title</Label>
-            <input
-              value={draft.title}
-              onChange={(e) => set({ title: e.target.value })}
-              placeholder={autoTitle || "Title"}
-              className={`${INPUT} w-full`}
-              aria-label="Title"
-            />
-            <p className="mt-1.5 text-[13px] text-secondary">
-              Leave blank to use “{autoTitle}”.
+            <p className="mb-2 mt-7 text-[15px] font-bold text-primary">
+              About it
             </p>
-            <Label>About this property</Label>
             <textarea
               value={draft.description}
               onChange={(e) => set({ description: e.target.value })}
-              rows={6}
-              placeholder="Tell buyers what makes it worth it: the road in, the neighbours, what’s nearby."
+              rows={5}
+              placeholder="The road in, the neighbours, what’s nearby."
               className={`${INPUT} h-auto w-full py-3 leading-relaxed`}
-              aria-label="About this property"
+              aria-label="About it"
             />
             <p className="mt-1.5 text-[13px] text-secondary">
               No phone numbers or links: buyers reach you through your page.
             </p>
-            <dl className="mt-6 divide-y divide-border-rule rounded-3xl border border-border-rule bg-white px-4">
-              {(
-                [
-                  ["What", subtypeName, 0],
-                  [
-                    "Photos",
-                    `${draft.media.filter((m) => m.url).length} added`,
-                    1,
-                  ],
-                  ["Where", draft.place?.address ?? "Pin dropped", 2],
-                  ["Size", `${draft.size} ${draft.unit}`, 3],
-                  ["Price", naira(draft.price), 3],
-                  [
-                    "Payment plan",
-                    draft.plans.length
-                      ? draft.plans.map((p) => `${p.months} months`).join(", ")
-                      : "None",
-                    4,
-                  ],
-                  [
-                    "Title document",
-                    rules.title_documents.find(
-                      (d) => d.key === draft.certificate,
-                    )?.label ?? "",
-                    5,
-                  ],
-                ] as const
-              ).map(([k, v, to]) => (
-                <div
-                  key={k}
-                  className="flex items-center justify-between gap-4 py-3"
-                >
-                  <dt className="text-[13px] font-bold text-secondary">{k}</dt>
-                  <dd className="flex min-w-0 items-center gap-2 text-right text-[15px] text-primary">
-                    <span className="truncate">{v}</span>
-                    <button
-                      type="button"
-                      onClick={() => setStep(to)}
-                      className="min-h-11 flex-none px-1 text-[13px] font-bold underline"
-                    >
-                      Edit
-                    </button>
-                  </dd>
-                </div>
-              ))}
-            </dl>
           </>
         ) : null}
       </section>
@@ -776,15 +477,9 @@ export function AddListing() {
             type="button"
             disabled={!!blocker || sending}
             onClick={() => (last ? submit() : setStep(step + 1))}
-            className="flex h-14 w-full items-center justify-center rounded-full bg-[#222] font-interactive text-base font-semibold text-white transition-[opacity,transform] active:scale-[0.98] disabled:opacity-40"
+            className={`${PRIMARY} transition-[opacity,transform] active:scale-[0.98] disabled:opacity-40`}
           >
-            {last
-              ? sending
-                ? "Sending…"
-                : "Send for review"
-              : step === 4 && !draft.plans.length
-                ? "Skip"
-                : "Continue"}
+            {last ? (sending ? "Sending…" : "Send for review") : "Continue"}
           </button>
         </div>
       </footer>
@@ -792,18 +487,17 @@ export function AddListing() {
   );
 }
 
-function PhotosStep({
+/** Photos and videos: paste an Instagram or TikTok link, or pick files. */
+function MediaPicker({
   draft,
   setDraft,
   rules,
   importCfg,
-  isLand,
 }: {
   draft: Draft;
   setDraft: React.Dispatch<React.SetStateAction<Draft | null>>;
   rules: ListingRules;
   importCfg: VideoImportConfig;
-  isLand: boolean;
 }) {
   const [link, setLink] = useState("");
   const [importing, setImporting] = useState(false);
@@ -850,56 +544,34 @@ function PhotosStep({
   };
 
   return (
-    <>
-      <Question
-        title="Show buyers the property"
-        hint={
-          isLand
-            ? "Daylight, the whole plot, its beacons, and the road in."
-            : "Daylight, the front of the house, then each room."
-        }
-      />
+    <div className="mt-6">
       {importCfg.enabled && !full ? (
-        <div className="mb-5 rounded-3xl bg-[#222] p-4 text-white">
-          <p className="flex items-center gap-2 text-[15px] font-bold">
-            <LinkIcon />{" "}
-            {importCfg.label || "Bring in a video from Instagram or TikTok"}
-          </p>
-          {importCfg.hint ? (
-            <p className="mt-1 text-[13px] text-white/75">{importCfg.hint}</p>
-          ) : null}
-          <div className="mt-3 flex gap-2">
-            <input
-              value={link}
-              onChange={(e) => setLink(e.target.value)}
-              inputMode="url"
-              placeholder={importCfg.field || "Paste the post’s link"}
-              aria-label="Instagram or TikTok link"
-              className="h-12 min-w-0 flex-1 rounded-full bg-white px-4 text-[15px] text-primary outline-none"
-            />
-            <button
-              type="button"
-              disabled={!link.trim() || importing}
-              onClick={bringIn}
-              className="h-12 flex-none rounded-full bg-white px-5 font-interactive text-sm font-semibold text-primary disabled:opacity-50"
-            >
-              {importing
-                ? importCfg.importing || "Bringing it in…"
-                : importCfg.action || "Bring in"}
-            </button>
-          </div>
-          {importError ? (
-            <p
-              className="mt-2 text-[13px] font-bold text-[#FECDCA]"
-              role="alert"
-            >
-              {importError}
-            </p>
-          ) : null}
+        <div className="flex gap-2">
+          <input
+            value={link}
+            onChange={(e) => setLink(e.target.value)}
+            inputMode="url"
+            placeholder="Paste an Instagram or TikTok link"
+            aria-label="Instagram or TikTok link"
+            className={`${INPUT} min-w-0 flex-1 text-[15px]`}
+          />
+          <button
+            type="button"
+            disabled={!link.trim() || importing}
+            onClick={bringIn}
+            className="h-14 flex-none rounded-2xl bg-[#222] px-5 font-interactive text-[15px] font-semibold text-white disabled:opacity-40"
+          >
+            {importing ? "Bringing in…" : "Add"}
+          </button>
         </div>
       ) : null}
+      {importError ? (
+        <p className="mt-2 text-[13px] font-bold text-[#B42318]" role="alert">
+          {importError}
+        </p>
+      ) : null}
       <Uploader
-        label="Add photos or videos"
+        label="Photos or videos"
         accept="image/jpeg,image/png,video/mp4,video/quicktime"
         purpose="listing_media"
         items={draft.media}
@@ -910,15 +582,15 @@ function PhotosStep({
         grid
       />
       <p className="mt-3 text-[13px] text-secondary">
-        At least {rules.min_photos} photos, up to {rules.max_photos} in all. The
-        first is the cover.
+        At least {rules.min_photos} photos. The first is the cover.
       </p>
-    </>
+    </div>
   );
 }
 
-/** A file picker that uploads as soon as files are chosen, with a bar per
- *  file and retry by removing and adding again. */
+const PRIMARY =
+  "flex h-14 w-full items-center justify-center rounded-full bg-[#222] font-interactive text-base font-semibold text-white";
+
 function Uploader({
   label,
   accept,
@@ -1095,24 +767,16 @@ function Question({ title, hint }: { title: string; hint?: string }) {
   );
 }
 
-function Label({ children }: { children: React.ReactNode }) {
-  return (
-    <p className="mb-2 mt-5 text-[13px] font-bold text-secondary">{children}</p>
-  );
-}
-
 function Choice({
   active,
   onClick,
   children,
   big = false,
-  wide = false,
 }: {
   active: boolean;
   onClick: () => void;
   children: React.ReactNode;
   big?: boolean;
-  wide?: boolean;
 }) {
   return (
     <button
@@ -1123,7 +787,7 @@ function Choice({
         active
           ? "border-[#222] bg-[#222] text-white"
           : "border-border-rule bg-white text-primary"
-      } ${big ? "h-24 rounded-3xl text-xl" : wide ? "rounded-2xl px-4 py-3 text-left text-[15px]" : "min-h-11 rounded-full px-4 text-[15px]"}`}
+      } ${big ? "h-24 rounded-3xl text-xl" : "min-h-11 rounded-full px-4 text-[15px]"}`}
     >
       {children}
     </button>
@@ -1198,23 +862,6 @@ function PlusIcon() {
       aria-hidden="true"
     >
       <path d="M12 5v14M5 12h14" />
-    </svg>
-  );
-}
-
-function LinkIcon() {
-  return (
-    <svg
-      width="18"
-      height="18"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2.2"
-      strokeLinecap="round"
-      aria-hidden="true"
-    >
-      <path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" />
     </svg>
   );
 }
