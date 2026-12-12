@@ -88,7 +88,7 @@ export function AgentProfile(props: ProfileProps) {
 
   return (
     <>
-      <AgentMap listings={listings} onAsk={ask} />
+      <AgentMap listings={listings} title={`${props.agentName} · properties`} onAsk={ask} />
 
       <section className="relative z-[3] -mt-16 flex flex-col items-center px-5 text-center">
         <button

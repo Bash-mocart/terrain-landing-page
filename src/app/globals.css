@@ -586,6 +586,13 @@ body {
   .agent-sheet {
     animation: agent-sheet-up 320ms cubic-bezier(0.16, 1, 0.3, 1) both;
   }
+  /* The app's floating map card: fade + 18% slide, 220ms easeOutQuart. */
+  .agent-card {
+    animation: agent-card-in 220ms cubic-bezier(0.25, 1, 0.5, 1) both;
+  }
+  .agent-fade {
+    animation: agent-fade 280ms ease-out both;
+  }
   .agent-sheet[data-closing] {
     animation: agent-sheet-down 180ms cubic-bezier(0.7, 0, 0.84, 0) both;
   }
@@ -631,4 +638,8 @@ body {
 }
 @keyframes agent-fade-out {
   to { opacity: 0; }
+}
+
+@keyframes agent-card-in {
+  from { opacity: 0; transform: translateY(18%); }
 }

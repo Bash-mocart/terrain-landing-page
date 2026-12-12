@@ -7,131 +7,255 @@ import mapboxgl from "mapbox-gl";
 import "mapbox-gl/dist/mapbox-gl.css";
 import type { AgentListing } from "@/lib/agent";
 import { photo, sizeLabel } from "@/lib/agent";
-import {
-  addExploreLayers,
-  CLUSTER_LAYER_ID,
-  MARKER_LAYER_ID,
-  NIGERIA_CENTER,
-  SELECTED_MARKER_LAYER_ID,
-  SOURCE_ID,
-} from "@/components/explore/exploreMapStyle";
+import { API_URL } from "@/lib/api";
+
+// A web port of the app's SellerPropertiesMap + SellerListingsMapScreen
+// (terra-land lib/widgets/seller_properties_map.dart, map_price_pin.dart,
+// reach_map_overlay.dart). Keep the numbers in step with those files.
 
 const TOKEN = process.env.NEXT_PUBLIC_MAPBOX_TOKEN ?? "";
-// The light street map (as on the homepage), not explore's satellite: it
-// draws fast on 3G instead of sitting black while photo tiles load.
-const STYLE = "mapbox://styles/mapbox/streets-v12";
+const STYLE = "mapbox://styles/mapbox/satellite-streets-v12";
+const SRC = "terra-seller-props-src";
+const CLUSTER = "terra-seller-props-cluster";
+const CLUSTER_COUNT = "terra-seller-props-cluster-count";
+const IDLE = "terra-seller-props-pins-idle";
+const SEL = "terra-seller-props-pins-sel";
+const REACH = "terra-reach";
+const PIN_INK = "#0B3D2E"; // AppTheme.mapPinInk
 const EASE_OUT = "cubic-bezier(0.16, 1, 0.3, 1)";
 const EASE_IN = "cubic-bezier(0.7, 0, 0.84, 0)";
 
+// MapPricePin geometry.
+const DPR = 3, R = 11, BODY_H = 33, TAIL_H = 7, TAIL_HALF = 6, BASE_W = 54, BORDER = 1.25;
+const IMAGE_H = TAIL_H + BODY_H + TAIL_H;
+const TEXT_STOPS = [11, 13, 14, 15, 17, 17];
+
 const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-/** The page header: the agent's listings on a map. Tap it and the header
- *  grows into a full-screen map (and shrinks back on close), where the
- *  price pills are live and tapping one shows the plot. Reuses the explore
- *  map's clusters and price pills, so 1,000 pins stay readable. */
+type Landmark = {
+  name?: string;
+  latitude: number;
+  longitude: number;
+  drive_seconds?: number;
+  straight_meters?: number;
+  route_geojson?: GeoJSON.LineString;
+};
+
+const hasPoint = (l: AgentListing) =>
+  Number.isFinite(l.latitude) && Number.isFinite(l.longitude) && !(l.latitude === 0 && l.longitude === 0);
+
+/** The app's _initialCamera: bounding-box centre, zoom stepped by span,
+ *  with an optional floor (the header passes 9). */
+function camera(points: AgentListing[], floor?: number) {
+  if (!points.length) return { center: [8.68, 9.08] as [number, number], zoom: 5.5 };
+  const lngs = points.map((p) => p.longitude), lats = points.map((p) => p.latitude);
+  const [minLng, maxLng, minLat, maxLat] = [Math.min(...lngs), Math.max(...lngs), Math.min(...lats), Math.max(...lats)];
+  const span = Math.max(maxLng - minLng, maxLat - minLat);
+  let zoom = span <= 0 ? 14 : span < 0.02 ? 13 : span < 0.1 ? 11 : span < 0.5 ? 9.5 : span < 2 ? 7.5 : 5.5;
+  if (floor != null && zoom < floor) zoom = floor;
+  return { center: [(minLng + maxLng) / 2, (minLat + maxLat) / 2] as [number, number], zoom };
+}
+
+/** renderPricePinBitmap: the 9-patch pill-with-tail, background only. */
+function pinImage(fill: string, border: string) {
+  const c = document.createElement("canvas");
+  c.width = BASE_W * DPR;
+  c.height = IMAGE_H * DPR;
+  const g = c.getContext("2d")!;
+  g.scale(DPR, DPR);
+  const inset = BORDER / 2;
+  const top = IMAGE_H - (BODY_H + TAIL_H);
+  g.translate(inset, top + inset);
+  const w = BASE_W - inset * 2, total = BODY_H + TAIL_H - inset * 2, bodyH = total - TAIL_H, cx = w / 2;
+  const body = new Path2D();
+  body.roundRect(0, 0, w, bodyH, R);
+  const tail = new Path2D();
+  tail.moveTo(cx - TAIL_HALF, bodyH - 1);
+  tail.lineTo(cx, total);
+  tail.lineTo(cx + TAIL_HALF, bodyH - 1);
+  tail.closePath();
+  g.fillStyle = fill;
+  g.strokeStyle = border;
+  g.lineWidth = BORDER;
+  g.fill(body);
+  g.fill(tail);
+  g.stroke(body);
+  g.stroke(tail);
+  g.fill(tail); // covers the seam, so only the union's outline shows
+  const mid = BASE_W / 2;
+  return {
+    data: g.getImageData(0, 0, c.width, c.height),
+    options: {
+      pixelRatio: DPR,
+      stretchX: [[R * DPR, (mid - TAIL_HALF) * DPR], [(mid + TAIL_HALF) * DPR, (BASE_W - R) * DPR]] as [number, number][],
+      stretchY: [[(top + R) * DPR, (top + BODY_H - R) * DPR]] as [number, number][],
+      content: [R * DPR, 0, (BASE_W - R) * DPR, IMAGE_H * DPR] as [number, number, number, number],
+    },
+  };
+}
+
+const features = (points: AgentListing[], selected: string | null): GeoJSON.FeatureCollection => ({
+  type: "FeatureCollection",
+  features: points.map((l) => ({
+    type: "Feature",
+    geometry: { type: "Point", coordinates: [l.longitude, l.latitude] },
+    properties: { id: l.id, selected: l.id === selected, priceLabel: l.price_label ?? "" },
+  })),
+});
+
+const pinLayer = (id: string, image: string, selected: boolean): mapboxgl.SymbolLayerSpecification => ({
+  id,
+  type: "symbol",
+  source: SRC,
+  filter: ["all", ["!", ["has", "point_count"]], ["==", ["get", "selected"], selected]],
+  layout: {
+    "icon-image": image,
+    "icon-allow-overlap": true,
+    "icon-ignore-placement": true,
+    "icon-anchor": "bottom",
+    "icon-text-fit": "width",
+    "icon-text-fit-padding": [0, 2, 0, 2],
+    "text-field": ["get", "priceLabel"],
+    "text-font": ["Open Sans Bold", "Arial Unicode MS Bold"],
+    "text-size": ["interpolate", ["linear"], ["zoom"], ...TEXT_STOPS],
+    "text-allow-overlap": true,
+    "text-ignore-placement": true,
+    "text-anchor": "center",
+    "text-offset": [
+      "interpolate", ["linear"], ["zoom"],
+      ...[0, 2, 4].flatMap((i) => [TEXT_STOPS[i], ["literal", [0, -(IMAGE_H / 2) / TEXT_STOPS[i + 1]]]]),
+    ] as never,
+  },
+  paint: { "text-color": selected ? "#FFFFFF" : PIN_INK },
+});
+
+const activeExpr = (i: number, on: number, off: number) => ["case", ["==", ["get", "idx"], i], on, off] as never;
+
+/** The page header is the agent's listings on a live satellite map, pannable
+ *  in place like the app's profile header. "View full map" grows it into the
+ *  app's full-screen seller map: tap a pin for the floating card and the
+ *  drive routes to nearby landmarks. */
 export function AgentMap({
   listings,
+  title,
   onAsk,
 }: {
   listings: AgentListing[];
+  title: string;
   onAsk: (id: string) => void;
 }) {
   const slot = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const mapRef = useRef<mapboxgl.Map | null>(null);
-  const fitRef = useRef<(open: boolean, duration?: number) => void>(() => {});
+  const openRef = useRef(false);
+  const expandRef = useRef<(focus?: string) => void>(() => {});
   const [open, setOpen] = useState(false);
   const [ready, setReady] = useState(false);
-  const [picked, setPicked] = useState<string | null>(null);
   const [failed, setFailed] = useState(!TOKEN);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [reach, setReach] = useState<Landmark[]>([]);
+  const [reachIndex, setReachIndex] = useState(0);
+  // Listings come from the server render and never change on the page.
+  const [points] = useState(() => listings.filter(hasPoint));
 
   useEffect(() => {
     if (!TOKEN || !box.current || mapRef.current) return;
     mapboxgl.accessToken = TOKEN;
-    const points = listings.filter((l) => Number.isFinite(l.latitude) && Number.isFinite(l.longitude));
-    // Collapsed, the header shows where most of their plots are (local
-    // knowledge reads better than a whole-country view); open, all of them.
-    const groups = new Map<string, AgentListing[]>();
-    points.forEach((l) => groups.set(l.state ?? "", [...(groups.get(l.state ?? "") ?? []), l]));
-    const home = [...groups.values()].sort((a, b) => b.length - a.length)[0] ?? points;
+    const pts = points;
+    const cam = camera(pts, 9);
     const map = new mapboxgl.Map({
       container: box.current,
       style: STYLE,
-      center: NIGERIA_CENTER,
-      zoom: 5,
+      center: cam.center,
+      zoom: cam.zoom,
+      minZoom: 3,
+      maxZoom: 20,
       attributionControl: false,
+      dragRotate: false,
       pitchWithRotate: false,
       touchPitch: false,
+      scrollZoom: false, // the page owns the wheel until the map is full screen
     });
+    map.touchZoomRotate.disableRotation();
+    map.addControl(new mapboxgl.AttributionControl({ compact: true }), "bottom-right");
     mapRef.current = map;
-    const fit = (isOpen: boolean, duration = 0) => {
-      const set = isOpen ? points : home;
-      if (!set.length) return;
-      const bounds = new mapboxgl.LngLatBounds();
-      set.forEach((l) => bounds.extend([l.longitude, l.latitude]));
-      map.fitBounds(bounds, {
-        // Collapsed, the avatar overlaps the bottom, so pins keep clear of it.
-        padding: isOpen ? { top: 90, bottom: 170, left: 50, right: 50 } : { top: 95, bottom: 100, left: 60, right: 60 },
-        maxZoom: isOpen ? 13 : 12,
-        duration: reducedMotion() ? 0 : duration,
-      });
-    };
-    map.on("error", (e) => console.warn("agent map:", e.error));
-    // "style.load", not "load": "load" waits for every tile, so pins
-    // would lag behind the page on 3G.
+
     map.on("style.load", () => {
-      addExploreLayers(
-        map,
-        points.map((l) => ({
-          id: l.id,
-          lng: l.longitude,
-          lat: l.latitude,
-          price: l.price,
-          type: l.type_slug ?? "land",
-          verified: !!l.is_verified,
-        })),
-      );
-      fit(false);
+      const idle = pinImage("#FFFFFF", "rgba(0,0,0,0.2)");
+      const sel = pinImage(PIN_INK, "rgba(255,255,255,0.2)");
+      map.addImage("terra-seller-prop-pin", idle.data, idle.options);
+      map.addImage("terra-seller-prop-pin-sel", sel.data, sel.options);
+      map.addSource(SRC, { type: "geojson", data: features(pts, null), cluster: true, clusterRadius: 60, clusterMaxZoom: 11 });
+      // Reach web, beneath the clusters and pins.
+      map.addSource(REACH, { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+      const t = { duration: reducedMotion() ? 0 : 380, delay: 0 };
+      map.addLayer({
+        id: "terra-reach-casing", type: "line", source: REACH, filter: ["==", ["geometry-type"], "LineString"],
+        layout: { "line-cap": "round", "line-join": "round" },
+        paint: { "line-color": "#FFFFFF", "line-opacity": 0, "line-width": 7, "line-blur": 1, "line-opacity-transition": t },
+      });
+      map.addLayer({
+        id: "terra-reach-line", type: "line", source: REACH, filter: ["==", ["geometry-type"], "LineString"],
+        layout: { "line-cap": "round", "line-join": "round" },
+        paint: { "line-color": "#222222", "line-opacity": 0, "line-width": 3.5, "line-opacity-transition": t, "line-width-transition": t },
+      });
+      map.addLayer({
+        id: "terra-reach-dot", type: "circle", source: REACH, filter: ["==", ["geometry-type"], "Point"],
+        paint: {
+          "circle-color": "#FFFFFF", "circle-radius": 6, "circle-stroke-color": "#222222", "circle-stroke-width": 3,
+          "circle-opacity": 0, "circle-stroke-opacity": 0,
+          "circle-opacity-transition": t, "circle-stroke-opacity-transition": t, "circle-radius-transition": t,
+        },
+      });
+      map.addLayer({
+        id: CLUSTER, type: "circle", source: SRC, filter: ["has", "point_count"],
+        paint: {
+          "circle-color": "#090503",
+          "circle-radius": ["step", ["get", "point_count"], 14, 25, 18, 100, 22],
+          "circle-stroke-color": "#FFFFFF",
+          "circle-stroke-width": 1.5,
+        },
+      });
+      map.addLayer({
+        id: CLUSTER_COUNT, type: "symbol", source: SRC, filter: ["has", "point_count"],
+        layout: {
+          "text-field": ["get", "point_count_abbreviated"],
+          "text-size": 13,
+          "text-allow-overlap": true,
+          "text-ignore-placement": true,
+          "text-font": ["Open Sans Semibold", "Arial Unicode MS Bold"],
+        },
+        paint: { "text-color": "#FFFFFF" },
+      });
+      map.addLayer(pinLayer(IDLE, "terra-seller-prop-pin", false));
+      map.addLayer(pinLayer(SEL, "terra-seller-prop-pin-sel", true));
       setReady(true);
-      if (reducedMotion()) return;
-      // The pins settle onto the map a beat after it appears.
-      const fades = map
-        .getStyle()
-        .layers.filter((l) => "source" in l && l.source === SOURCE_ID)
-        .flatMap((l) =>
-          l.type === "circle"
-            ? [[l.id, "circle-opacity"], [l.id, "circle-stroke-opacity"]]
-            : l.type === "symbol"
-              ? [[l.id, "icon-opacity"], [l.id, "text-opacity"]]
-              : [],
-        ) as [string, string][];
-      fades.forEach(([id, prop]) => {
-        map.setPaintProperty(id, `${prop}-transition` as "circle-opacity", { duration: 0, delay: 0 } as never);
-        map.setPaintProperty(id, prop as "circle-opacity", 0);
-      });
-      requestAnimationFrame(() =>
-        fades.forEach(([id, prop]) => {
-          map.setPaintProperty(id, `${prop}-transition` as "circle-opacity", { duration: 700, delay: 350 } as never);
-          map.setPaintProperty(id, prop as "circle-opacity", 1);
-        }),
-      );
     });
-    map.on("click", CLUSTER_LAYER_ID, (event) => {
-      const f = map.queryRenderedFeatures(event.point, { layers: [CLUSTER_LAYER_ID] })[0];
-      const id = f?.properties?.cluster_id;
-      const at = (f?.geometry as GeoJSON.Point | undefined)?.coordinates;
-      const source = map.getSource(SOURCE_ID) as mapboxgl.GeoJSONSource | undefined;
-      if (typeof id !== "number" || !at || !source) return;
-      source.getClusterExpansionZoom(id, (err, zoom) => {
-        if (!err && zoom != null) map.easeTo({ center: [at[0], at[1]], zoom, duration: reducedMotion() ? 0 : 500 });
-      });
+
+    const hitLayers = () => [CLUSTER, IDLE, SEL].filter((l) => map.getLayer(l));
+    map.on("click", (e) => {
+      const hits = map.queryRenderedFeatures(e.point, { layers: hitLayers() });
+      const cluster = hits.find((f) => f.properties?.cluster);
+      if (cluster) {
+        const at = (cluster.geometry as GeoJSON.Point).coordinates as [number, number];
+        (map.getSource(SRC) as mapboxgl.GeoJSONSource).getClusterExpansionZoom(cluster.properties!.cluster_id, (err, z) =>
+          map.flyTo({ center: at, zoom: err || z == null ? map.getZoom() + 1.5 : z, duration: reducedMotion() ? 0 : 500 }),
+        );
+        return;
+      }
+      const id = hits.find((f) => f.properties?.id)?.properties?.id as string | undefined;
+      // Header: a pin opens the full map on that plot. Full screen: select / clear.
+      if (!openRef.current) {
+        if (id) expandRef.current(id);
+        return;
+      }
+      setSelected(id ?? null);
     });
-    map.on("click", MARKER_LAYER_ID, (event) => {
-      const id = event.features?.[0]?.properties?.id;
-      if (typeof id === "string") setPicked(id);
+    map.on("mousemove", (e) => {
+      map.getCanvas().style.cursor = map.queryRenderedFeatures(e.point, { layers: hitLayers() }).length ? "pointer" : "";
     });
-    fitRef.current = fit;
+
     const ro = new ResizeObserver(() => map.resize());
     ro.observe(box.current);
     map.once("error", () => setFailed(true));
@@ -140,7 +264,72 @@ export function AgentMap({
       map.remove();
       mapRef.current = null;
     };
-  }, [listings]);
+  }, [points]);
+
+  // Selection: re-push the features (the app's two pin layers split on
+  // `selected`), then fetch that plot's reach web.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!ready || !map) return;
+    (map.getSource(SRC) as mapboxgl.GeoJSONSource).setData(features(points, selected));
+    if (!selected) return;
+    let live = true;
+    fetch(`${API_URL}/v1/listings/${selected}/reach`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!live) return;
+        setReach(
+          ((d?.landmarks ?? []) as Landmark[]).filter(
+            (m) => Number.isFinite(m.latitude) && Number.isFinite(m.longitude) && (m.drive_seconds ?? 0) > 0,
+          ),
+        );
+        setReachIndex(0);
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+      setReach([]);
+      setReachIndex(0);
+    };
+  }, [selected, ready, points]);
+
+  // Draw the reach web from the selected pin, the active landmark highlighted.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!ready || !map) return;
+    const origin = points.find((l) => l.id === selected);
+    const fc: GeoJSON.FeatureCollection = { type: "FeatureCollection", features: [] };
+    if (origin) {
+      reach.forEach((lm, idx) => {
+        const line =
+          lm.route_geojson?.type === "LineString" && lm.route_geojson.coordinates.length >= 2
+            ? lm.route_geojson
+            : ({ type: "LineString", coordinates: [[origin.longitude, origin.latitude], [lm.longitude, lm.latitude]] } as GeoJSON.LineString);
+        fc.features.push({ type: "Feature", geometry: line, properties: { idx } });
+        fc.features.push({ type: "Feature", geometry: { type: "Point", coordinates: [lm.longitude, lm.latitude] }, properties: { idx } });
+      });
+    }
+    (map.getSource(REACH) as mapboxgl.GeoJSONSource).setData(fc);
+    const show = fc.features.length > 0;
+    const i = reachIndex;
+    map.setPaintProperty("terra-reach-line", "line-opacity", show ? activeExpr(i, 0.95, 0.3) : 0);
+    map.setPaintProperty("terra-reach-line", "line-width", activeExpr(i, 3.4, 1.6));
+    map.setPaintProperty("terra-reach-casing", "line-opacity", show ? activeExpr(i, 0.9, 0) : 0);
+    map.setPaintProperty("terra-reach-dot", "circle-opacity", show ? activeExpr(i, 1, 0.55) : 0);
+    map.setPaintProperty("terra-reach-dot", "circle-stroke-opacity", show ? activeExpr(i, 1, 0.55) : 0);
+    map.setPaintProperty("terra-reach-dot", "circle-radius", activeExpr(i, 6.5, 4));
+  }, [reach, reachIndex, selected, ready, points]);
+
+  // The app's cycle: step through each landmark once, every 2.8s.
+  useEffect(() => {
+    if (reach.length < 2 || reducedMotion()) return;
+    let steps = 0;
+    const t = setInterval(() => {
+      setReachIndex((i) => (i + 1) % reach.length);
+      if (++steps >= reach.length) clearInterval(t);
+    }, 2800);
+    return () => clearInterval(t);
+  }, [reach]);
 
   // The header's rectangle, as a clip-path inset of the full-screen panel.
   const headerClip = () => {
@@ -148,8 +337,9 @@ export function AgentMap({
     return `inset(${r.top}px ${window.innerWidth - r.right}px ${window.innerHeight - r.bottom}px ${r.left}px round 0px)`;
   };
 
-  const expand = () => {
+  const expand = (focus?: string) => {
     const from = headerClip();
+    if (focus) setSelected(focus);
     setOpen(true);
     requestAnimationFrame(() => {
       if (reducedMotion()) {
@@ -162,9 +352,12 @@ export function AgentMap({
       });
     });
   };
+  useEffect(() => {
+    expandRef.current = expand;
+  });
 
   const collapse = useCallback(() => {
-    setPicked(null);
+    setSelected(null);
     const el = panel.current;
     if (!el || reducedMotion()) return setOpen(false);
     el.animate([{ clipPath: "inset(0px 0px 0px 0px round 0px)" }, { clipPath: headerClip() }], {
@@ -173,44 +366,43 @@ export function AgentMap({
     }).onfinish = () => setOpen(false);
   }, []);
 
-  // Collapsed it's a picture you scroll past; open, it's a map you use.
+  // The header frames with the 9 floor; the full map fits every pin (or
+  // centres the plot a header pin was tapped on).
   useEffect(() => {
+    openRef.current = open;
     const map = mapRef.current;
     if (!map) return;
-    const handlers = [map.dragPan, map.scrollZoom, map.touchZoomRotate, map.doubleClickZoom];
-    handlers.forEach((h) => (open ? h.enable() : h.disable()));
+    if (open) map.scrollZoom.enable();
+    else map.scrollZoom.disable();
     document.body.style.overflow = open ? "hidden" : "";
+    const focusId = selected;
     requestAnimationFrame(() => {
       map.resize();
-      fitRef.current(open, open ? 700 : 0);
+      const focus = points.find((l) => l.id === focusId);
+      map.jumpTo(
+        open && focus
+          ? { center: [focus.longitude, focus.latitude], zoom: Math.max(map.getZoom(), 12) }
+          : camera(points, open ? undefined : 9),
+      );
     });
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && collapse();
     if (open) document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- reframe on open/close only, not on every selection
   }, [open, collapse]);
 
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!map?.getLayer(SELECTED_MARKER_LAYER_ID)) return;
-    map.setFilter(
-      SELECTED_MARKER_LAYER_ID,
-      picked ? ["all", ["!", ["has", "point_count"]], ["==", ["get", "id"], picked]] : ["==", ["get", "id"], ""],
-    );
-  }, [picked]);
-
-  const card = listings.find((l) => l.id === picked);
+  const card = open ? listings.find((l) => l.id === selected) : undefined;
+  const landmark = card ? reach[reachIndex] : undefined;
+  const size = card ? sizeLabel(card) : undefined;
+  const meta = card ? [card.certificate_label, card.has_payment_plan ? "Installments" : null].filter(Boolean).join(" · ") : "";
 
   return (
     // The slot keeps the header's place in the page while the panel is
     // lifted out to full screen, so nothing below it jumps.
-    <div ref={slot} className="relative h-[270px] sm:mt-6">
+    <div ref={slot} className="relative h-[240px] sm:mt-6">
       <div
         ref={panel}
-        className={
-          open
-            ? "fixed inset-0 z-40 bg-[#e8e4dc]"
-            : "absolute inset-0 overflow-hidden bg-[#e8e4dc] sm:rounded-t-[32px]"
-        }
+        className={open ? "fixed inset-0 z-40 bg-[#222]" : "absolute inset-0 overflow-hidden bg-[#222] sm:rounded-t-[32px]"}
       >
         {/* Mapbox's CSS makes its container position:relative, so it can't
             be the absolutely positioned box itself. */}
@@ -218,80 +410,139 @@ export function AgentMap({
           <div ref={box} className="h-full w-full" aria-label="Map of this agent's listings" role="region" />
         </div>
         {failed ? (
-          <p className="absolute inset-0 flex items-center justify-center text-sm font-bold text-secondary">
+          <p className="absolute inset-0 flex items-center justify-center text-sm font-bold text-white/80">
             The map couldn’t load. The listings are below.
           </p>
         ) : null}
 
         {!open ? (
-          <button
-            type="button"
-            onClick={expand}
-            className="absolute inset-0 z-[1] cursor-zoom-in"
-            aria-label="Open the map full screen"
-          />
-        ) : null}
-
-        <Link
-          href="/"
-          className="absolute left-4 top-4 z-[2] flex h-11 items-center gap-2 rounded-full bg-white/95 px-4 font-display text-lg font-extrabold text-primary shadow-[0_4px_14px_rgba(9,5,3,0.12)]"
-        >
-          <span className="h-3 w-3 rounded-full bg-primary" aria-hidden="true" /> Terrain
-        </Link>
-
-        <button
-          type="button"
-          onClick={open ? collapse : expand}
-          className="absolute right-4 top-4 z-[2] flex h-11 items-center gap-2 rounded-full bg-white/95 px-4 font-interactive text-sm font-semibold text-primary shadow-[0_4px_14px_rgba(9,5,3,0.12)] transition-transform active:scale-[0.96]"
-        >
-          {open ? <CloseIcon /> : <ExpandIcon />} {open ? "Close map" : "Expand"}
-        </button>
-
-        {open && card ? (
-          <div
-            key={card.id}
-            className="agent-sheet absolute inset-x-4 bottom-6 z-[2] mx-auto flex max-w-[440px] gap-3 rounded-3xl bg-white p-3 shadow-[0_12px_40px_rgba(9,5,3,0.25)]"
-          >
-            <div className="relative h-24 w-24 flex-none overflow-hidden rounded-2xl bg-border-rule">
-              {photo(card) ? <Image src={photo(card)!} alt="" fill sizes="96px" className="object-cover" /> : null}
-            </div>
-            <div className="min-w-0 flex-1">
-              <p className="font-display text-[28px] font-extrabold leading-none text-primary">{card.price_label}</p>
-              <p className="mt-1 truncate text-sm font-bold text-primary">{card.place_label}</p>
-              <p className="truncate text-sm text-secondary">
-                {[sizeLabel(card), card.certificate_label].filter(Boolean).join(" · ")}
-              </p>
+          <>
+            {/* The app's scrim: keeps the buttons and avatar legible on satellite. */}
+            <div
+              className="pointer-events-none absolute inset-0 z-[1]"
+              style={{ background: "linear-gradient(rgba(0,0,0,.38) 0%, rgba(0,0,0,.04) 22%, transparent 50%, rgba(0,0,0,.22) 100%)" }}
+            />
+            <Link
+              href="/"
+              className="absolute left-4 top-4 z-[2] flex h-11 items-center gap-2 rounded-full bg-white/95 px-4 font-display text-lg font-extrabold text-primary shadow-[0_2px_8px_rgba(0,0,0,0.18)]"
+            >
+              <span className="h-3 w-3 rounded-full bg-primary" aria-hidden="true" /> Terrain
+            </Link>
+            {points.length ? (
               <button
                 type="button"
-                onClick={() => {
-                  setPicked(null);
-                  setOpen(false);
-                  onAsk(card.id);
-                }}
-                className="mt-1 min-h-11 font-interactive text-sm font-semibold text-primary underline underline-offset-4"
+                onClick={() => expand()}
+                aria-label="View full map of properties"
+                className="absolute bottom-[60px] left-0 z-[2] flex min-h-11 items-center p-3 pb-2"
               >
-                Ask about this plot
+                <span className="flex items-center gap-1.5 rounded-full bg-white/95 px-3 py-2 text-xs font-bold text-primary shadow-[0_2px_8px_rgba(0,0,0,0.18)] transition-transform active:scale-[0.96]">
+                  <MapIcon /> View full map
+                </span>
               </button>
-            </div>
+            ) : null}
+          </>
+        ) : (
+          <div className="absolute inset-x-4 top-4 z-[2] flex items-center gap-3">
+            <button type="button" onClick={collapse} aria-label="Close map" className="flex h-11 w-11 flex-none items-center justify-center">
+              <span className="flex h-9 w-9 items-center justify-center rounded-full border border-border-rule bg-white text-primary shadow-[0_4px_12px_rgba(0,0,0,0.08)] transition-transform active:scale-[0.94]">
+                <BackIcon />
+              </span>
+            </button>
+            <p className="flex h-11 min-w-0 flex-1 items-center rounded-full border border-border-rule bg-white px-4 text-sm font-bold text-primary shadow-[0_4px_12px_rgba(0,0,0,0.08)]">
+              <span className="truncate">{title}</span>
+            </p>
           </div>
+        )}
+
+        {landmark ? (
+          <button
+            type="button"
+            onClick={() => setReachIndex((i) => (i + 1) % reach.length)}
+            aria-label="Nearby landmark. Tap for the next."
+            className="absolute bottom-[152px] left-4 z-[2] flex min-h-12 max-w-[min(280px,calc(100%-48px))] items-center"
+          >
+            <span key={reachIndex} className="agent-fade flex min-w-0 items-center gap-2 rounded-xl border border-border-rule bg-white px-3 py-2 text-sm text-primary shadow-[0_3px_10px_rgba(0,0,0,0.04)]">
+              <PlaceIcon />
+              <span className="truncate font-semibold">{landmark.name?.trim() || "Nearby landmark"}</span>
+              <span className="flex-none font-bold">{reachText(landmark)}</span>
+            </span>
+          </button>
+        ) : null}
+
+        {card ? (
+          <button
+            type="button"
+            key={card.id}
+            onClick={() => {
+              setSelected(null);
+              setOpen(false);
+              onAsk(card.id);
+            }}
+            className="agent-card absolute inset-x-4 bottom-5 z-[2] mx-auto flex max-w-[440px] gap-3 rounded-3xl border border-border-rule bg-white p-2.5 text-left shadow-[0_4px_12px_rgba(0,0,0,0.04)] transition-transform active:scale-[0.98]"
+          >
+            <span className="relative h-[104px] w-[104px] flex-none overflow-hidden rounded-xl bg-border-rule">
+              {photo(card) ? <Image src={photo(card)!} alt="" fill sizes="104px" className="object-cover" /> : null}
+            </span>
+            <span className="min-w-0 flex-1 pt-1">
+              <span className="flex items-center gap-1.5">
+                <span className="truncate font-display text-2xl font-bold leading-none text-primary">{card.price_label}</span>
+                {card.is_verified ? <VerifiedTag /> : null}
+              </span>
+              <span className="mt-1.5 block truncate text-sm text-secondary">{card.place_label || "Location unknown"}</span>
+              <span className="mt-1 block truncate text-[13px] text-secondary">
+                {size ? <b className="text-primary">{size}</b> : null}
+                {size && meta ? " · " : ""}
+                {meta}
+              </span>
+              <span className="mt-1.5 block font-interactive text-[13px] font-semibold text-primary underline underline-offset-4">
+                Ask about this plot
+              </span>
+            </span>
+          </button>
         ) : null}
       </div>
     </div>
   );
 }
 
-function ExpandIcon() {
+/** reachDistanceText: "12 min drive", else straight-line distance. */
+function reachText(lm: Landmark) {
+  if ((lm.drive_seconds ?? 0) > 0) return `${Math.min(999, Math.max(1, Math.round(lm.drive_seconds! / 60)))} min drive`;
+  const m = lm.straight_meters ?? 0;
+  return m < 950 ? `${Math.round(m)} m away` : `${(m / 1000).toFixed(1)} km away`;
+}
+
+function VerifiedTag() {
   return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true">
-      <path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7" />
+    <span className="flex h-5 w-5 flex-none items-center justify-center rounded-full bg-[#1A5C38]" aria-label="Verified">
+      <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="m5 12 5 5 9-10" />
+      </svg>
+    </span>
+  );
+}
+
+function MapIcon() {
+  return (
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#4A7C59" strokeWidth="2" strokeLinejoin="round" aria-hidden="true">
+      <path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2Zm0 0v14m6-12v14" />
     </svg>
   );
 }
 
-function CloseIcon() {
+function BackIcon() {
   return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden="true">
-      <path d="M6 6l12 12M18 6L6 18" />
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M15 4 7 12l8 8" />
+    </svg>
+  );
+}
+
+function PlaceIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#727272" strokeWidth="2" aria-hidden="true">
+      <path d="M12 21s7-6.1 7-11.5A7 7 0 0 0 5 9.5C5 14.9 12 21 12 21Z" />
+      <circle cx="12" cy="9.5" r="2.5" />
     </svg>
   );
 }
