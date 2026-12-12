@@ -24,7 +24,13 @@ export type AgentPage = {
   reply_label?: string;
   stats: { value: string; label: string }[];
   listings: AgentListing[];
+  /** Every live listing with its coordinates, for the map and filters. */
+  map_listings: AgentListing[];
   see_all_label?: string;
+  /** The agent's own words and their 15-second intro. Not on the staff
+   *  endpoint yet; the preview fills them in (see the page). */
+  bio?: string;
+  intro_video_url?: string;
 };
 
 export function getAgentPage(id: string) {
@@ -52,5 +58,16 @@ export function sizeLabel(l: AgentListing) {
 
 /** The first still: a listing's media can lead with its video. */
 export function photo(l: AgentListing) {
-  return l.image_urls?.find((u) => /^https:\/\//.test(u) && !/\.(mp4|mov|webm|m4v)(\?|$)/i.test(u));
+  return l.image_urls?.find((u) => /^https:\/\//.test(u) && !VIDEO.test(u));
+}
+
+const VIDEO = /\.(mp4|mov|webm|m4v)(\?|$)/i;
+
+/** The first video among the listings' media. */
+export function firstVideo(listings: AgentListing[]) {
+  for (const l of listings) {
+    const v = l.image_urls?.find((u) => VIDEO.test(u));
+    if (v) return v;
+  }
+  return undefined;
 }
