@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
@@ -228,6 +229,7 @@ export function AddListing() {
           {setup === "link" ? (
             <>
               <Question
+                art="setup_link"
                 title="Pick your link"
                 hint="Your listings go on your own page. Put its link in your Instagram or TikTok bio, and buyers open it from there."
               />
@@ -247,7 +249,7 @@ export function AddListing() {
             </>
           ) : (
             <>
-              <Question title="Add an intro video" hint="Optional. It plays when buyers tap your photo." />
+              <Question art="setup_intro" title="Add an intro video" hint="Optional. It plays when buyers tap your photo." />
               <IntroPicker
                 current={mine.intro_video_url ?? ""}
                 skipLabel="Skip for now"
@@ -267,6 +269,7 @@ export function AddListing() {
       <Shell>
         <Notice
           title="Sent for review"
+          art="setup_sent"
           body={`Terrain checks every listing before buyers see it. It shows on ${mine?.url_label ?? "your page"} once it’s approved.`}
         >
           <button
@@ -856,9 +859,17 @@ function Shell({ children }: { children: React.ReactNode }) {
   );
 }
 
-function Question({ title, hint }: { title: string; hint?: string }) {
+/** A painted scene above a heading; decorative, so screen readers skip it. */
+function Art({ name }: { name: string }) {
+  return (
+    <Image src={`/illustrations/${name}.webp`} alt="" width={0} height={0} sizes="240px" priority className="mb-4 h-[160px] w-auto" />
+  );
+}
+
+function Question({ title, hint, art }: { title: string; hint?: string; art?: string }) {
   return (
     <div className="mb-6">
+      {art ? <Art name={art} /> : null}
       <h1 className="font-display text-[36px] font-extrabold leading-[0.95] tracking-[-0.02em] text-primary">
         {title}
       </h1>
@@ -899,14 +910,17 @@ function Choice({
 function Notice({
   title,
   body,
+  art,
   children,
 }: {
   title: string;
   body: string;
+  art?: string;
   children?: React.ReactNode;
 }) {
   return (
     <div className="flex min-h-dvh flex-col justify-center py-16">
+      {art ? <Art name={art} /> : null}
       <h1 className="font-display text-[40px] font-extrabold leading-[0.95] text-primary">
         {title}
       </h1>

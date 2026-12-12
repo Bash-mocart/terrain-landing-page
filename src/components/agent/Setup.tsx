@@ -153,12 +153,12 @@ export function IntroPicker({
   return (
     <div>
       {url ? (
-        <video src={url} controls playsInline preload="metadata" className="aspect-[9/16] max-h-[52dvh] w-full rounded-3xl bg-black object-contain" />
+        <video src={url} controls playsInline preload="metadata" className="aspect-[9/16] max-h-[40dvh] w-full rounded-3xl bg-black object-contain" />
       ) : (
         <button
           type="button"
           onClick={() => input.current?.click()}
-          className="flex aspect-[9/16] max-h-[52dvh] w-full flex-col items-center justify-center rounded-3xl border-2 border-dashed border-border-rule bg-white text-secondary"
+          className="flex aspect-[9/16] max-h-[40dvh] w-full flex-col items-center justify-center rounded-3xl border-2 border-dashed border-border-rule bg-white text-secondary"
         >
           <span className="text-3xl">+</span>
           <span className="mt-1 font-bold text-primary">{progress !== null ? `Uploading ${Math.round(progress * 100)}%` : "Add a video"}</span>
