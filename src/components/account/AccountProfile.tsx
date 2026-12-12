@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import type { AccountUpdate, AuthUser } from "@/lib/types";
+import { YourPage } from "./YourPage";
 
 type Props = {
   user: AuthUser;
@@ -153,6 +154,8 @@ export function AccountProfile({ user, saving, onSave, onLogout }: Props) {
             </button>
           </form>
         </section>
+
+        <YourPage />
 
         <button
           type="button"

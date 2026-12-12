@@ -75,7 +75,7 @@ export default async function AgentPageRoute({ params }: { params: Promise<{ id:
             Get a page like {first}’s for your bio: your listings on a map, your checks, buyers messaging you.
           </p>
           <Link
-            href="/"
+            href="/agent/new"
             className="mt-4 inline-flex min-h-11 items-center rounded-full border border-[#222] px-5 text-sm font-extrabold text-primary"
           >
             Get your own page
