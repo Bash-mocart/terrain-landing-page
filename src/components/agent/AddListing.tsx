@@ -53,12 +53,11 @@ type Draft = {
   unit: "plots" | "sqm";
   price: string;
   certificate: string;
-  docs: Media[];
   description: string;
 };
 
 const STORE = "terra_agent_listing_draft";
-const STEPS = ["The property", "Price and place", "The papers"] as const;
+const STEPS = ["The property", "Price and place", "About it"] as const;
 // Mirrors the upload caps in terra-backend internal/upload/presign.go.
 // TODO(backend): serve these in /v1/listings/rules.
 const MAX_VIDEO_BYTES = 200 * 1024 * 1024;
@@ -74,7 +73,6 @@ const fresh = (): Draft => ({
   unit: "plots",
   price: "",
   certificate: "",
-  docs: [],
   description: "",
 });
 
@@ -128,7 +126,6 @@ export function AddListing() {
               ...fresh(),
               ...saved,
               media: saved.media.filter((m) => m.url),
-              docs: saved.docs.filter((m) => m.url),
             }
           : fresh(),
       );
@@ -147,7 +144,6 @@ export function AddListing() {
           ...m,
           preview: m.video ? m.preview?.replace(/^blob:.*/, "") : m.url,
         })),
-      docs: draft.docs.filter((m) => m.url),
     };
     localStorage.setItem(STORE, JSON.stringify(keep));
   }, [draft, done]);
@@ -223,7 +219,6 @@ export function AddListing() {
 
   const stills = draft.media.filter((m) => m.url && !m.video).length;
   const mediaBusy = draft.media.some((m) => !m.url && !m.error);
-  const docsBusy = draft.docs.some((m) => !m.url && !m.error);
   const price = Number(draft.price || 0);
   const sizeSqm =
     Number(draft.size || 0) * (draft.unit === "plots" ? rules.plot_sqm : 1);
@@ -246,13 +241,9 @@ export function AddListing() {
           : "",
     !draft.certificate
       ? "Pick the title document."
-      : docsBusy
-        ? "Wait for the upload to finish."
-        : !draft.docs.some((d) => d.url)
-          ? "Add a photo or scan of it."
-          : draft.description.trim().length < rules.about_min_chars
-            ? `Say a little about it (at least ${rules.about_min_chars} characters).`
-            : "",
+      : draft.description.trim().length < rules.about_min_chars
+        ? `Say a little about it (at least ${rules.about_min_chars} characters).`
+        : "",
   ][step];
 
   const submit = async () => {
@@ -273,7 +264,6 @@ export function AddListing() {
         state: draft.place?.state ?? "",
         certificate_type: draft.certificate,
         image_urls: draft.media.flatMap((m) => (m.url ? [m.url] : [])),
-        document_urls: draft.docs.flatMap((m) => (m.url ? [m.url] : [])),
         boundary_approximate: true,
       });
       localStorage.removeItem(STORE);
@@ -415,10 +405,10 @@ export function AddListing() {
 
         {step === 2 ? (
           <>
-            <Question
-              title="The papers"
-              hint="Which title document does it have? Attach a clear photo or PDF of it."
-            />
+            <Question title="About it" />
+            <p className="mb-2 text-[15px] font-bold text-primary">
+              Which title does it have?
+            </p>
             <div className="flex flex-wrap gap-2">
               {rules.title_documents.map((d) => (
                 <Choice
@@ -430,18 +420,8 @@ export function AddListing() {
                 </Choice>
               ))}
             </div>
-            <Uploader
-              label="Add the document"
-              accept="image/jpeg,image/png,application/pdf"
-              purpose="title_document"
-              items={draft.docs}
-              onChange={(docs) =>
-                setDraft((d) => (d ? { ...d, docs: docs(d.docs) } : d))
-              }
-              max={10}
-            />
             <p className="mb-2 mt-7 text-[15px] font-bold text-primary">
-              About it
+              Tell buyers about it
             </p>
             <textarea
               value={draft.description}
@@ -602,7 +582,7 @@ function Uploader({
 }: {
   label: string;
   accept: string;
-  purpose: "listing_media" | "title_document";
+  purpose: "listing_media";
   items: Media[];
   onChange: (update: (items: Media[]) => Media[]) => void;
   max: number;
