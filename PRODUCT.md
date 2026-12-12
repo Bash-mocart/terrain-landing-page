@@ -63,6 +63,9 @@ Must not claim:
 - Escrow or holding funds (Terrain never holds money).
 - City coverage or listing counts that aren't from live data ("6 cities" was false).
 - "Call the agent directly / contact details shown" (contact is in-app chat).
+  Exception (owner, 2026-12-12): public agent pages (`/agent/…`, later `{handle}.terrain.realestate`)
+  contact the agent on WhatsApp, through a Terrain redirect to the phone verified at sign-up; the
+  number is never printed on the page, and every tap first shows the "Before you pay anything" rules.
 - Terrain Build and Terrain Grow as products (not built; the "Own. Build. Grow." line may stay
   as a promise).
 
