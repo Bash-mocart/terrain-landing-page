@@ -23,6 +23,7 @@ import {
 } from "@/lib/agentListing";
 import { getMyHandle, type HandleAnswer } from "@/lib/handle";
 import { HandlePicker } from "./HandlePicker";
+import { IntroPicker, ProfileStep } from "./Setup";
 
 const PinMap = dynamic(() => import("./PinMap").then((m) => m.PinMap), {
   ssr: false,
@@ -31,8 +32,9 @@ const PinMap = dynamic(() => import("./PinMap").then((m) => m.PinMap), {
   ),
 });
 
-// Setting up comes first: an agent without a handle picks their page's
-// address ({handle}.terrain.realestate) and sees the link buyers will get.
+// Setting up comes first, for an agent without a handle: they pick their
+// page's address ({handle}.terrain.realestate) and see the link buyers
+// will get, add their photo and a few words, then optionally an intro video.
 // Then an independent agent adds a property in three screens: the property
 // (land or a home, then its video and photos, or an Instagram/TikTok
 // link), its price and place, then its papers. Everything else the app's
@@ -107,6 +109,7 @@ export function AddListing() {
   // Their page's address; undefined while loading, null if it didn't load
   // (the listing flow doesn't wait on it).
   const [mine, setMine] = useState<HandleAnswer | null | undefined>(undefined);
+  const [setup, setSetup] = useState<"link" | "profile" | "intro" | null>(null);
 
   useEffect(() => {
     getEligibility()
@@ -122,7 +125,10 @@ export function AddListing() {
         ),
       );
     getMyHandle()
-      .then(setMine)
+      .then((m) => {
+        setMine(m);
+        if (m.can_claim && !m.handle) setSetup("link");
+      })
       .catch(() => setMine(null));
     getRules()
       .then(setRules)
@@ -213,15 +219,45 @@ export function AddListing() {
       </Shell>
     );
   }
-  if (mine?.can_claim && !mine.handle) {
+  if (setup && mine) {
+    const n = { link: 1, profile: 2, intro: 3 }[setup];
     return (
       <Shell>
         <div className="py-10">
-          <Question
-            title="Pick your link"
-            hint="Your listings go on your own page. Put its link in your Instagram or TikTok bio, and buyers open it from there."
-          />
-          <HandlePicker mine={mine} saveLabel="Use this link" onSaved={setMine} />
+          <p className="mb-4 text-[13px] font-bold uppercase tracking-[0.12em] text-secondary">Setting up your page · {n} of 3</p>
+          {setup === "link" ? (
+            <>
+              <Question
+                title="Pick your link"
+                hint="Your listings go on your own page. Put its link in your Instagram or TikTok bio, and buyers open it from there."
+              />
+              <HandlePicker
+                mine={mine}
+                saveLabel="Use this link"
+                onSaved={(a) => {
+                  setMine({ ...mine, ...a });
+                  setSetup("profile");
+                }}
+              />
+            </>
+          ) : setup === "profile" ? (
+            <>
+              <Question title="Your photo and a few words" hint="They sit at the top of your page, under your name." />
+              <ProfileStep minChars={rules.about_min_chars} onDone={() => setSetup("intro")} />
+            </>
+          ) : (
+            <>
+              <Question title="Add an intro video" hint="Optional. It plays when buyers tap your photo." />
+              <IntroPicker
+                current={mine.intro_video_url ?? ""}
+                skipLabel="Skip for now"
+                onDone={(url) => {
+                  setMine({ ...mine, intro_video_url: url });
+                  setSetup(null);
+                }}
+              />
+            </>
+          )}
         </div>
       </Shell>
     );

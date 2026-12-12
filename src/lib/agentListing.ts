@@ -84,7 +84,7 @@ export const createAgentListing = (body: Record<string, unknown>) =>
  *  to the public URL the listing sends. */
 export async function uploadFile(
   file: File,
-  purpose: "listing_media" | "title_document",
+  purpose: "listing_media" | "title_document" | "avatar" | "intro_video",
   onProgress?: (fraction: number) => void,
 ): Promise<string> {
   const presign = await api.post<{

@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { getMyHandle, type HandleAnswer } from "@/lib/handle";
 import { HandlePicker } from "@/components/agent/HandlePicker";
+import { IntroPicker } from "@/components/agent/Setup";
 
 /** An agent's page address on their account: see it, open it, change it.
  *  Hidden for anyone who can't have a page (buyers). */
@@ -23,7 +24,17 @@ export function YourPage() {
         </a>
       ) : null}
       <div className="mt-4">
-        <HandlePicker key={mine.handle} mine={mine} saveLabel={mine.handle ? "Change link" : "Use this link"} onSaved={setMine} />
+        <HandlePicker
+          key={mine.handle}
+          mine={mine}
+          saveLabel={mine.handle ? "Change link" : "Use this link"}
+          onSaved={(a) => setMine({ ...mine, ...a })}
+        />
+      </div>
+      <h3 className="mt-10 font-display text-xl font-bold text-primary">Intro video</h3>
+      <p className="mt-1 text-sm text-secondary">Optional. It plays when buyers tap your photo.</p>
+      <div className="mt-4 max-w-xs">
+        <IntroPicker current={mine.intro_video_url ?? ""} onDone={(url) => setMine({ ...mine, intro_video_url: url })} />
       </div>
     </section>
   );
