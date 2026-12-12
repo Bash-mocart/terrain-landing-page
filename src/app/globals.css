@@ -550,3 +550,85 @@ body {
   from { transform: scale(1); }
   to { transform: scale(1.06) translateY(-1%); }
 }
+
+/* ── Agent page motion ───────────────────────────────────────────────
+   One authored moment: the intro ring draws itself around the agent,
+   then the green check lands. Everything else is quiet feedback.
+   Content is visible by default; reduced motion keeps only fades. */
+@property --ring-sweep {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 360deg;
+}
+
+.agent-ring {
+  background: conic-gradient(from -90deg, #222 var(--ring-sweep), transparent 0);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .agent-ring {
+    animation: agent-ring-draw 900ms cubic-bezier(0.65, 0, 0.35, 1) 250ms both;
+  }
+  .agent-photo {
+    animation: agent-photo-in 700ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+  .agent-tick {
+    animation: agent-tick-in 420ms cubic-bezier(0.34, 1.4, 0.64, 1) 1100ms both;
+  }
+  .agent-rise {
+    animation: agent-rise 560ms cubic-bezier(0.16, 1, 0.3, 1) both;
+    animation-delay: calc(350ms + var(--i, 0) * 60ms);
+  }
+  .agent-tile {
+    animation: agent-rise 420ms cubic-bezier(0.16, 1, 0.3, 1) both;
+    animation-delay: calc(min(var(--i, 0), 5) * 45ms);
+  }
+  .agent-sheet {
+    animation: agent-sheet-up 320ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+  .agent-sheet[data-closing] {
+    animation: agent-sheet-down 180ms cubic-bezier(0.7, 0, 0.84, 0) both;
+  }
+}
+
+.agent-scrim {
+  animation: agent-fade 240ms ease-out both;
+}
+.agent-scrim[data-closing] {
+  animation: agent-fade-out 180ms ease-in both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .agent-sheet {
+    animation: agent-fade 160ms ease-out both;
+  }
+  .agent-sheet[data-closing] {
+    animation: agent-fade-out 120ms ease-in both;
+  }
+}
+
+@keyframes agent-ring-draw {
+  from { --ring-sweep: 0deg; }
+  to { --ring-sweep: 360deg; }
+}
+@keyframes agent-photo-in {
+  from { transform: scale(0.94); opacity: 0; filter: blur(6px); }
+}
+@keyframes agent-tick-in {
+  from { transform: scale(0.3); opacity: 0; }
+}
+@keyframes agent-rise {
+  from { transform: translateY(10px); opacity: 0; }
+}
+@keyframes agent-sheet-up {
+  from { transform: translateY(100%); }
+}
+@keyframes agent-sheet-down {
+  to { transform: translateY(100%); }
+}
+@keyframes agent-fade {
+  from { opacity: 0; }
+}
+@keyframes agent-fade-out {
+  to { opacity: 0; }
+}

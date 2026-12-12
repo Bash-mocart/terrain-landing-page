@@ -61,6 +61,7 @@ export default async function AgentPageRoute({ params }: { params: Promise<{ id:
           replyLabel={p.reply_label}
           bio={p.bio ?? sampleBio}
           bioIsSample={!p.bio}
+          stats={p.stats}
           introVideo={intro}
           listings={all}
           link={agentLink(p)}
@@ -70,7 +71,7 @@ export default async function AgentPageRoute({ params }: { params: Promise<{ id:
           <ShieldIcon />
           <p>
             <b>Never pay an “inspection fee” to hold a plot.</b> See the papers first. Something wrong with this page?{" "}
-            <Link href="/contact" className="font-bold text-primary underline underline-offset-4">
+            <Link href="/contact" className="-my-3 inline-flex min-h-11 items-center px-1 font-bold text-primary underline underline-offset-4">
               Report it
             </Link>
             .
