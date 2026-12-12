@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState, useSyncExternalStore, type FormEvent } from "react";
 import { ApiError, saveSession } from "@/lib/api";
 import { requestOtp, verifyOtp } from "@/lib/auth";
+import { AFTER_LOGIN_KEY } from "@/lib/agentListing";
 
 function subscribeToDevCode() {
   return () => {};
@@ -62,7 +63,11 @@ export function OtpForm({ phone }: { phone: string }) {
       const session = await verifyOtp(phone, code.trim());
       saveSession(session);
       window.sessionStorage.removeItem("terra_dev_otp");
-      window.location.href = "/browse";
+      // Back to where sign-in was asked for (e.g. adding a listing), if it
+      // was a page on this site; otherwise browse.
+      const next = window.sessionStorage.getItem(AFTER_LOGIN_KEY) ?? "";
+      window.sessionStorage.removeItem(AFTER_LOGIN_KEY);
+      window.location.href = next.startsWith("/") && !next.startsWith("//") ? next : "/browse";
     } catch (requestError) {
       setError(
         requestError instanceof ApiError
