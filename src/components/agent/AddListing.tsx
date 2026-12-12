@@ -1,6 +1,5 @@
 "use client";
 
-import Image from "next/image";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
@@ -23,6 +22,7 @@ import {
   type VideoImportConfig,
 } from "@/lib/agentListing";
 import { getMyHandle, type HandleAnswer } from "@/lib/handle";
+import { Scene } from "@/components/Scene";
 import { HandlePicker } from "./HandlePicker";
 import { IntroPicker, ProfileStep } from "./Setup";
 
@@ -859,17 +859,10 @@ function Shell({ children }: { children: React.ReactNode }) {
   );
 }
 
-/** A painted scene above a heading; decorative, so screen readers skip it. */
-function Art({ name }: { name: string }) {
-  return (
-    <Image src={`/illustrations/${name}.webp`} alt="" width={0} height={0} sizes="240px" priority className="mb-4 h-[160px] w-auto" />
-  );
-}
-
 function Question({ title, hint, art }: { title: string; hint?: string; art?: string }) {
   return (
     <div className="mb-6">
-      {art ? <Art name={art} /> : null}
+      {art ? <Scene name={art} className="mb-4" /> : null}
       <h1 className="font-display text-[36px] font-extrabold leading-[0.95] tracking-[-0.02em] text-primary">
         {title}
       </h1>
@@ -920,7 +913,7 @@ function Notice({
 }) {
   return (
     <div className="flex min-h-dvh flex-col justify-center py-16">
-      {art ? <Art name={art} /> : null}
+      {art ? <Scene name={art} className="mb-4" /> : null}
       <h1 className="font-display text-[40px] font-extrabold leading-[0.95] text-primary">
         {title}
       </h1>

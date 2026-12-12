@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState, useSyncExternalStore, type FormEvent } from "react";
 import { ApiError, saveSession } from "@/lib/api";
 import { requestOtp, verifyOtp } from "@/lib/auth";
+import { Scene } from "@/components/Scene";
 import { AFTER_LOGIN_KEY } from "@/lib/agentListing";
 
 function subscribeToDevCode() {
@@ -106,7 +107,8 @@ export function OtpForm({ phone }: { phone: string }) {
         <Link href="/login" className="text-sm font-semibold text-verified">
           ← Change number
         </Link>
-        <p className="mt-8 text-xs font-semibold uppercase tracking-[0.18em] text-verified">
+        <Scene name="sign_in_code" className="mt-6" />
+        <p className="mt-6 text-xs font-semibold uppercase tracking-[0.18em] text-verified">
           Verify your phone
         </p>
         <h1 className="mt-3 font-display text-4xl font-bold tracking-tight text-primary">

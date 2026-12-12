@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
+import { Scene } from "@/components/Scene";
 import { ApiError } from "@/lib/api";
 import { checkPhone, requestOtp, startSignup } from "@/lib/auth";
 
@@ -84,7 +85,8 @@ export default function LoginPage() {
         <Link href="/browse" className="text-sm font-semibold text-verified">
           ← Browse properties
         </Link>
-        <p className="mt-8 text-xs font-semibold uppercase tracking-[0.18em] text-verified">
+        <Scene name="sign_in" className="mt-6" />
+        <p className="mt-6 text-xs font-semibold uppercase tracking-[0.18em] text-verified">
           Terrain account
         </p>
         <h1 className="mt-3 font-display text-4xl font-bold tracking-tight text-primary">

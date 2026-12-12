@@ -1,5 +1,6 @@
 "use client";
 
+import { Scene } from "@/components/Scene";
 import Image from "next/image";
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -177,8 +178,17 @@ export function AgentProfile(props: ProfileProps) {
 
       <section className="pt-8">
         <h2 className="px-5 font-display text-[26px] font-extrabold leading-none text-primary">Listings</h2>
+        {listings.length === 0 ? (
+          <div className="px-5 pt-6 text-center">
+            <Scene name="agent_no_listings" className="mx-auto block" />
+            <p className="mt-4 font-display text-[22px] font-extrabold leading-tight text-primary">No properties up yet</p>
+            <p className="mx-auto mt-1 max-w-[280px] text-[15px] leading-snug text-secondary">
+              {firstName} is adding listings. Message them on WhatsApp to ask what they have.
+            </p>
+          </div>
+        ) : null}
         <div className="mt-4 flex gap-2 overflow-x-auto px-5 pb-1 [scrollbar-width:none]" role="group" aria-label="Filter listings">
-          {filters.map((f) => (
+          {listings.length === 0 ? null : filters.map((f) => (
             <button
               key={f.id}
               type="button"
