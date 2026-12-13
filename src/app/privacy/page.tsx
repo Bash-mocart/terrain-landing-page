@@ -14,7 +14,7 @@ export default function PrivacyPage() {
   return (
     <LegalPage
       title="Privacy policy"
-      lede="This explains what Terrain collects when you use the Terrain app or terrain.ng, why we need it, who sees it, how long we keep it, and what you can ask us to do. We follow the Nigeria Data Protection Act 2023."
+      lede="This explains what Terrain collects when you use the Terrain app, terrain.ng or terrain.realestate (including agents’ pages), why we need it, who sees it, how long we keep it, and what you can ask us to do. We follow the Nigeria Data Protection Act 2023."
     >
       <LegalHeading id="short-version">The short version</LegalHeading>
       <ul>
@@ -198,6 +198,16 @@ export default function PrivacyPage() {
         Meta details of your visit to that page.
       </p>
 
+      <h3>On terrain.realestate and agents&rsquo; pages</h3>
+      <p>
+        terrain.realestate and agents&rsquo; pages (such as
+        name.terrain.realestate) use the Meta Pixel and the TikTok Pixel. They
+        tell Meta and TikTok that you visited, and whether you claimed a page
+        or opened WhatsApp with an agent, so we can measure our adverts and
+        show Terrain adverts to people who visited. They don&rsquo;t receive
+        your messages or your phone number.
+      </p>
+
       <LegalHeading id="why">3. Why we use it, and our legal basis</LegalHeading>
       <p>
         Under the Nigeria Data Protection Act 2023, we need a lawful basis for
@@ -224,7 +234,7 @@ export default function PrivacyPage() {
         </li>
         <li>
           <strong>Your consent</strong>: location, notifications and the
-          website&rsquo;s Meta Pixel. You can withdraw consent at any time in
+          websites&rsquo; Meta and TikTok Pixels. You can withdraw consent at any time in
           your phone or browser settings.
         </li>
       </ul>
@@ -285,7 +295,11 @@ export default function PrivacyPage() {
         </li>
         <li>
           <strong>Meta</strong>: only through the Meta Pixel on some website
-          campaign pages.
+          campaign pages, terrain.realestate and agents&rsquo; pages.
+        </li>
+        <li>
+          <strong>TikTok</strong>: only through the TikTok Pixel on
+          terrain.realestate and agents&rsquo; pages.
         </li>
       </ul>
       <h3>When the law requires it, or to protect people</h3>
