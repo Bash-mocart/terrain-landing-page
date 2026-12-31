@@ -1,16 +1,11 @@
 import Link from "next/link";
 import { TerrainLogo } from "./TerrainLogo";
-import { Countdown } from "./Countdown";
 import { WaitlistForm } from "./home/WaitlistForm";
 import { LEGAL_LINE } from "@/lib/legal";
 
-// Opening day, Lagos time (WAT, UTC+1). Until then the home page is this
-// gate: a real map of Abuja drawing itself in behind the slogan, a countdown,
-// the waitlist.
-// ponytail: one constant; move to the backend's app config if it ever
-// needs changing without a deploy.
-export const LAUNCH_AT = "2027-01-01T00:00:00+01:00";
-
+// Until launch the home page is this gate: a real map of Abuja drawing itself
+// in behind the slogan, the opening month, the waitlist. The countdown is in
+// git history: bring it back once there is an exact day.
 const WORDS = ["Own.", "Build.", "Grow."];
 
 export function LaunchGate() {
@@ -64,11 +59,8 @@ export function LaunchGate() {
               style={{ fontFamily: "var(--font-body)", fontWeight: 700 }}
             >
               <span className="gate-pulse relative size-2 rounded-full bg-[#1a5c38]" aria-hidden />
-              Opening 1 January 2027
+              Opening June 2027
             </p>
-            <div className="mt-5">
-              <Countdown to={LAUNCH_AT} />
-            </div>
           </div>
 
           <div
